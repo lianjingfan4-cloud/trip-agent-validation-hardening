@@ -1,7 +1,7 @@
-From fd93cfc394eaaa103ee79a5af9261105351eec61 Mon Sep 17 00:00:00 2001
+From a946e1e42a5a22d63b2c7bcce1499f054b9ef819 Mon Sep 17 00:00:00 2001
 From: Course Project Contributor <contributor@local>
 Date: Wed, 23 Dec 2026 10:44:28 +0800
-Subject: [PATCH] Harden itinerary validation and revision previews
+Subject: [PATCH 1/2] Harden itinerary validation and revision previews
 
 ---
  ...00\346\261\202\345\210\206\346\236\220.md" |   8 +-
@@ -960,10 +960,10 @@ index ef4c8de..0a63a6e 100644
  
  ```bash
 diff --git a/README.md b/README.md
-index 5cf6038..836dc06 100644
+index 2658940..28a2af4 100644
 --- a/README.md
 +++ b/README.md
-@@ -32,14 +32,21 @@ TRIP_AGENT_KEY_FILE=/absolute/path/to/deepseek.key ./01-AI旅行助手/06.源代
+@@ -36,14 +36,21 @@ TRIP_AGENT_KEY_FILE=/absolute/path/to/deepseek.key ./01-AI旅行助手/06.源代
  
  ## 数据与服务
  
@@ -987,12 +987,1318 @@ index 5cf6038..836dc06 100644
  ## 首页动画素材
  
  原参考项目的 `src/assets/ae.gif` 来自 [illumineer-frontend](https://gitee.com/yin-lijian/illumineer-frontend)。由于上游仓库未提供明确的素材授权，本公开仓库**不包含该 GIF**；缺少文件时网页会显示 CSS 动态球体。课程演示服务器可自行放入已获授权的 `web/ae.gif`。
-@@ -52,3 +59,5 @@ Leaflet 1.9.4 的代码与 BSD 2-Clause 许可证保存在 `web/vendor/leaflet/`
+@@ -56,3 +63,5 @@ Leaflet 1.9.4 的代码与 BSD 2-Clause 许可证保存在 `web/vendor/leaflet/`
  cd '01-AI旅行助手/06.源代码/trip-agent'
  python3 -m unittest discover -s tests -v
  ```
 +
 +当前 18 个用例覆盖：活动–活动、活动–用餐、用餐–用餐重叠，跨午夜，错误去返程端点与日期，全零费用，结构化检查与未核验项，JSON 解析错误重试、不可重试错误，保护日期/费用约束中文表达，实际变更日期与字段，以及 10 天完整修订请求体不超过上限。真实模型可用率、事实准确性和用户采用率仍需按评测方案实测；仓库内单测不代表这些结果。
+-- 
+2.55.0.windows.5
+
+
+From 645893266f5115a15d19238c3d2637ed4cc8b24f Mon Sep 17 00:00:00 2001
+From: Course Project Contributor <contributor@local>
+Date: Wed, 23 Dec 2026 15:03:43 +0800
+Subject: [PATCH 2/2] Add one-sentence travel demo with visualized plan
+
+---
+ .../trip-agent/README.md"                     |   8 +-
+ .../trip-agent/server.py"                     |   9 +-
+ .../trip-agent/tests/test_copilot.py"         |  11 +
+ .../trip-agent/web/demo-sample.json"          | 168 +++++
+ .../trip-agent/web/demo.css"                  | 268 ++++++++
+ .../trip-agent/web/demo.html"                 | 105 ++++
+ .../trip-agent/web/demo.js"                   | 585 ++++++++++++++++++
+ .../trip-agent/web/index.html"                |   4 +-
+ README.md                                     |  11 +-
+ 9 files changed, 1162 insertions(+), 7 deletions(-)
+ create mode 100644 "01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/demo-sample.json"
+ create mode 100644 "01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/demo.css"
+ create mode 100644 "01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/demo.html"
+ create mode 100644 "01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/demo.js"
+
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/README.md" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/README.md"
+index 8b4b4e9..53a602d 100644
+--- "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/README.md"
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/README.md"
+@@ -6,7 +6,7 @@
+ 
+ 本分支强化了服务端核对与修订预览：
+ 
+-- 时间校验覆盖活动–活动、活动–用餐、用餐–用餐重叠（每餐预留 60 分钟）和活动/用餐跨午夜；往返交通校验 `from`/`to` 必须等于出发地/目的地，去程只在首日、返程只在末日；全部费用估算为 0 会被拒绝。活动顺序、餐食数量和住宿/往返完整性继续校验。
++- 时间校验覆盖活动–活动、活动–用餐、用餐–用餐重叠（每餐预留 60 分钟）和活动/用餐跨午夜；往返交通校验 `from`/`to` 必须指向出发地/目的地（允许“上海虹桥站”“成都东站”这类站名），去程只在首日、返程只在末日；全部费用估算为 0 会被拒绝。活动顺序、餐食数量和住宿/往返完整性继续校验。
+ - `generate` 与 `revise` 返回 `checks.items`（`status` 为 `passed` 或 `unverified`）；`price_verification` 固定为 `unverified`，明确未实时核验价格与开放时间。修订响应还包含实际变更日 `changed_days`、逐日变更字段 `changes`。
+ - 修订指令可识别“第一天保持原样/别动/其他天不变”等保护表达，以及“预算不变/花费不能增加/总费用不变”等费用不增加表达；已勾选的 `protected_days` 始终是硬约束。修改预览只列实际变化字段，应用后才能保存，可撤销。
+ - DeepSeek 调用默认 `thinking` 关闭（`TRIP_AGENT_THINKING=disabled`，可设 `enabled`）；`max_tokens=32000`；单次超时 45 秒、总时限 90 秒（`TRIP_AGENT_MODEL_TIMEOUT`、`TRIP_AGENT_MODEL_BUDGET` 可调）。JSON 解析失败、空输出、响应截断、429/5xx 和网络超时会重试一次；401/402/403 不重试。请求体上限 200 KB。
+@@ -22,10 +22,14 @@
+ 
+ 默认只监听 `127.0.0.1:8765`，通过 SSH 转发访问。地图在访客点击后使用 DeepSeek 估算地点坐标、OSRM 查步行道路并显示 OpenStreetMap 底图；具体路线和地点位置必须在出行前核对。天气由 Open-Meteo 提供，未来最多 16 天。未接入高德导航、实时开放时间、景点票价、酒店房源或车票价格 API；食宿交通金额均为全员规划估算。
+ 
++## 一句话旅行 Demo
++
++打开 `http://127.0.0.1:8765/demo.html`，输入“我想从上海去成都玩3天，2个人，预算5000，不想早起，喜欢美食和 Citywalk”即可体验。`demo.js` 在浏览器本地把句子解析为出发地、目的地、天数、人数、预算与偏好，再调用现有 `/api/trips/generate`；配置密钥时为真实 DeepSeek 输出，无密钥时显示明确标注的演示样例。结果含逐日行程、预算环图、核对项、天气、地图搜索链接、复制/导出/分享，并可保存到完整工作台继续改。相关文件：`web/demo.html`、`web/demo.css`、`web/demo.js`、`web/demo-sample.json`。
++
+ ## 测试
+ 
+ ```bash
+ python3 -m unittest discover -s tests -v
+ ```
+ 
+-18 个用例覆盖新增的时间/跨午夜/往返方向/零费用校验、结构化检查、重试策略、中文保护与费用约束、实际变更字段和 10 天修订请求体上限。并非真实模型质量评测。
++19 个用例覆盖新增的时间/跨午夜/往返方向/零费用校验（含站名）、结构化检查、重试策略、中文保护与费用约束、实际变更字段和 10 天修订请求体上限。并非真实模型质量评测。
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/server.py" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/server.py"
+index 02e72a2..4715c54 100644
+--- "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/server.py"
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/server.py"
+@@ -216,6 +216,11 @@ def check_budget(days: list[dict], budget: int, maximum: int | None = None) -> d
+ 
+ def check_travel_legs(days: list[dict], origin: str, destination: str, duration: int) -> None:
+     """Validate cross-city leg direction, phase placement and required first/last legs."""
++    def same_place(value: str, city: str) -> bool:
++        # Models often return station names such as "上海虹桥站" / "成都东站".
++        normalized_city = re.sub(r"市$", "", city.strip())
++        return normalized_city in value or value in normalized_city
++
+     if origin != destination:
+         if not any(leg["phase"] == "去程" for leg in days[0]["travel_legs"]):
+             raise ValueError("缺少去程交通安排")
+@@ -226,12 +231,12 @@ def check_travel_legs(days: list[dict], origin: str, destination: str, duration:
+             if leg["phase"] == "去程":
+                 if n != 1:
+                     raise ValueError(f"第 {n} 天不应安排去程")
+-                if leg["from"] != origin or leg["to"] != destination:
++                if not same_place(leg["from"], origin) or not same_place(leg["to"], destination):
+                     raise ValueError(f"去程起终点应为 {origin}→{destination}，不能是 {leg['from']}→{leg['to']}")
+             elif leg["phase"] == "返程":
+                 if n != duration:
+                     raise ValueError(f"第 {n} 天不应安排返程")
+-                if leg["from"] != destination or leg["to"] != origin:
++                if not same_place(leg["from"], destination) or not same_place(leg["to"], origin):
+                     raise ValueError(f"返程起终点应为 {destination}→{origin}，不能是 {leg['from']}→{leg['to']}")
+             else:
+                 raise ValueError(f"第 {n} 天交通阶段应为去程或返程")
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/tests/test_copilot.py" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/tests/test_copilot.py"
+index a2ab08b..9083827 100644
+--- "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/tests/test_copilot.py"
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/tests/test_copilot.py"
+@@ -144,6 +144,17 @@ class CopilotValidationTests(unittest.TestCase):
+         with self.assertRaisesRegex(ValueError, "第 2 天不应安排去程"):
+             server.check_travel_legs(days, "上海", "成都", 3)
+ 
++    def test_station_names_are_accepted_for_travel_legs(self):
++        first = complete_day(1)
++        first["travel_legs"][0]["from"] = "上海虹桥站"
++        first["travel_legs"][0]["to"] = "成都东站"
++        last = complete_day(2, last=True)
++        last["travel_legs"][0]["from"] = "成都东站"
++        last["travel_legs"][0]["to"] = "上海虹桥站"
++        days = [server.clean_day(first, 1, complete=True, overnight=True),
++                server.clean_day(last, 2, complete=True, overnight=False)]
++        server.check_travel_legs(days, "上海", "成都", 2)
++
+     def test_generate_returns_structured_checks_and_unverified_notice(self):
+         payload = generate_payload()
+         with patch.object(server, "deepseek", return_value={"days": [complete_day(1), complete_day(2, last=True)], "summary": "轻松游"}):
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/demo-sample.json" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/demo-sample.json"
+new file mode 100644
+index 0000000..eb0b6f1
+--- /dev/null
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/demo-sample.json"
+@@ -0,0 +1,168 @@
++{
++  "origin": "上海",
++  "destination": "成都",
++  "duration": 3,
++  "party_size": 2,
++  "budget": 5000,
++  "preferences": "美食、Citywalk、慢节奏",
++  "custom_requirements": "两人出行，公共交通为主，每天最多安排三个景点，餐饮住宿和往返交通都要列出。",
++  "days": [
++    {
++      "day": 1,
++      "title": "去程·抵达成都，夜色里的春熙路太古里",
++      "transport_cost": 40,
++      "transport_plan": "成都东站乘地铁至春熙路/东门大桥一带（约4-6元/人），当日以地铁+步行串联，费用为2人合计估算",
++      "activities": [
++        {
++          "time": "20:30",
++          "place": "春熙路—太古里街区",
++          "description": "饭后慢走城市夜色，看大慈寺外墙与太古里川西风格街巷，适合热身式Citywalk，无需门票",
++          "cost": 0,
++          "category": "Citywalk",
++          "duration_minutes": 60
++        }
++      ],
++      "meals": [
++        {
++          "meal_type": "午餐",
++          "time": "12:00",
++          "place": "高铁车上/车站简餐",
++          "description": "长途车程中的简单餐食，建议自备部分干粮与水果，费用为2人估算",
++          "cost": 80
++        },
++        {
++          "meal_type": "晚餐",
++          "time": "19:30",
++          "place": "春熙路—东门大桥周边小馆",
++          "description": "抵达后第一顿，选本地人常去的川菜小馆，点回锅肉、麻婆豆腐等家常菜，不追求网红店",
++          "cost": 140
++        }
++      ],
++      "lodging": {
++        "name": "春熙路/东门大桥地铁站附近经济型连锁酒店",
++        "area": "锦江区春熙路、东门大桥或太古里外围一带",
++        "description": "选择地铁2号线/3号线步行可达的连锁经济型酒店双床房，便于第二天早起与最后一天赶车；具体房源与价格需自行核实",
++        "cost": 300
++      },
++      "travel_legs": [
++        {
++          "phase": "去程",
++          "mode": "高铁",
++          "from": "上海虹桥站",
++          "to": "成都东站",
++          "description": "建议选早班高铁，全程约11小时，提前一天在12306核实车次、时刻与票价；票价为2人合计估算",
++          "cost": 1300,
++          "duration_minutes": 660
++        }
++      ]
++    },
++    {
++      "day": 2,
++      "title": "熊猫基地早起打卡，午后茶馆慢时光",
++      "transport_cost": 80,
++      "transport_plan": "上午地铁换乘熊猫基地直通车或公交前往，午后地铁返回市区，文殊院与人民公园之间步行+地铁，费用为2人合计估算",
++      "activities": [
++        {
++          "time": "08:40",
++          "place": "成都大熊猫繁育研究基地",
++          "description": "开门时段人少、熊猫活跃，先看幼年大熊猫别墅区，园区内以步行为主，慢慢逛约2.5小时；门票约为2人合计估算，开放时间与预约规则以官方渠道为准",
++          "cost": 110,
++          "category": "景点",
++          "duration_minutes": 170
++        },
++        {
++          "time": "13:30",
++          "place": "文殊院",
++          "description": "市区内清静的禅院，红墙与古树适合慢走拍照，免费入内，可顺路在周边老街小店吃小吃",
++          "cost": 0,
++          "category": "景点",
++          "duration_minutes": 90
++        },
++        {
++          "time": "15:30",
++          "place": "人民公园鹤鸣茶社",
++          "description": "竹椅盖碗茶、采耳体验，坐在湖边看成都人闲聊排队，是最在地的慢节奏时光；茶位费为2人合计估算",
++          "cost": 60,
++          "category": "体验",
++          "duration_minutes": 120
++        }
++      ],
++      "meals": [
++        {
++          "meal_type": "早餐",
++          "time": "07:30",
++          "place": "酒店附近早餐铺",
++          "description": "红油抄手、豆花或包子稀饭，快速解决以便赶早看熊猫",
++          "cost": 40
++        },
++        {
++          "meal_type": "午餐",
++          "time": "12:00",
++          "place": "文殊院周边小吃街",
++          "description": "凉粉、甜水面、锅盔、素面等本地小吃，随意组合，费用为2人估算",
++          "cost": 120
++        },
++        {
++          "meal_type": "晚餐",
++          "time": "18:30",
++          "place": "玉林/建设路一带社区火锅或串串",
++          "description": "成都行必吃的一顿火锅或串串，选社区店避开景区价，注意辣度分级",
++          "cost": 180
++        }
++      ],
++      "lodging": {
++        "name": "同前一家春熙路/东门大桥地铁站附近经济型连锁酒店",
++        "area": "锦江区春熙路、东门大桥或太古里外围一带",
++        "description": "连住两晚免搬行李，位置便于地铁出行与最后一天前往成都东站；具体房源与价格需自行核实",
++        "cost": 300
++      },
++      "travel_legs": []
++    },
++    {
++      "day": 3,
++      "title": "晨间市井Citywalk，午后返程",
++      "transport_cost": 40,
++      "transport_plan": "清晨步行逛街区，返程前地铁前往成都东站（约4-6元/人），费用为2人合计估算",
++      "activities": [
++        {
++          "time": "08:15",
++          "place": "太古里—大慈寺—望平街巷弄",
++          "description": "清晨人少的街区慢走，看大慈寺红墙与老街早点摊，最后一天的轻量Citywalk，无需门票",
++          "cost": 0,
++          "category": "Citywalk",
++          "duration_minutes": 60
++        }
++      ],
++      "meals": [
++        {
++          "meal_type": "早餐",
++          "time": "07:00",
++          "place": "酒店附近早点摊",
++          "description": "一碗小面或抄手，配豆浆，出发前吃饱",
++          "cost": 40
++        },
++        {
++          "meal_type": "午餐",
++          "time": "10:15",
++          "place": "春熙路/东门大桥周边早午餐店",
++          "description": "因中午在车上，提前吃一顿扎实的川味早午餐（如钟水饺、担担面、冒菜）",
++          "cost": 100
++        }
++      ],
++      "lodging": null,
++      "travel_legs": [
++        {
++          "phase": "返程",
++          "mode": "高铁",
++          "from": "成都东站",
++          "to": "上海虹桥站",
++          "description": "午间发车的高铁，全程约11小时，晚间抵达上海，实际车次、时刻与票价请在12306核实；票价为2人合计估算",
++          "cost": 1300,
++          "duration_minutes": 660
++        }
++      ]
++    }
++  ],
++  "summary": "以高铁往返、市中心地铁口连住两晚为骨架，把大熊猫基地、文殊院、人民公园茶馆和春熙路太古里串成慢节奏Citywalk，预算大头给往返交通，其余用小馆美食与社区火锅吃出成都味道，2人全程合计约4230元，留有余量应对浮动。",
++  "source_note": "演示样例，日期在页面打开时自动顺延；具体房源、票价、班次及开放时间尚未实时核验。"
++}
+\ No newline at end of file
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/demo.css" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/demo.css"
+new file mode 100644
+index 0000000..5d01462
+--- /dev/null
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/demo.css"
+@@ -0,0 +1,268 @@
++:root{
++  --ink:#122b43; --ink-2:#36526a; --muted:#72879a; --line:#dbe5ee;
++  --paper:#eef3f8; --card:#ffffff; --night:#0c2137; --night-2:#12334d;
++  --teal:#139f98; --teal-deep:#0c7f7b; --coral:#ef7354; --gold:#eab24f; --blue:#2976b8;
++  --shadow:0 22px 60px rgba(15,44,72,.12); --radius:22px;
++}
++*{box-sizing:border-box}
++html{scroll-behavior:smooth}
++body{margin:0; background:var(--paper); color:var(--ink); font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; font-size:16px; line-height:1.65; -webkit-font-smoothing:antialiased}
++button,textarea{font-family:inherit}
++a{color:var(--blue); text-decoration:none}
++a:hover{text-decoration:underline}
++.sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
++.skip-link{position:absolute;left:12px;top:-60px;background:#fff;color:var(--ink);padding:8px 14px;border-radius:8px;z-index:99}
++.skip-link:focus{top:10px}
++.topbar{position:sticky;top:0;z-index:30;display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px max(24px,calc((100vw - 1180px)/2));background:rgba(12,33,55,.88);backdrop-filter:blur(16px);border-bottom:1px solid rgba(255,255,255,.08);color:#fff}
++.brand{display:inline-flex;align-items:center;gap:8px;color:#fff;font-size:22px;font-weight:800;letter-spacing:-.02em;text-decoration:none}
++.brand:hover{text-decoration:none}
++.brand-accent{color:#6ad9d3}
++.brand-mark{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:linear-gradient(135deg,#1bb7af,#0a7a78);color:#fff;font-size:16px;box-shadow:0 6px 16px rgba(0,0,0,.2)}
++.topnav{display:flex;align-items:center;gap:12px}
++.nav-ghost{color:#c8dbe9;font-size:13px;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:7px 13px;transition:.2s}
++.nav-ghost:hover{background:rgba(255,255,255,.1);text-decoration:none}
++.ai-pill{display:inline-flex;align-items:center;gap:7px;border-radius:999px;padding:7px 12px;font-size:12px;font-weight:700;white-space:nowrap}
++.ai-pill i{width:7px;height:7px;border-radius:50%;display:inline-block;background:#f0b35a}
++.ai-checking{background:rgba(255,255,255,.08);color:#b9cbda}
++.ai-ready{background:rgba(53,203,172,.16);color:#77e4d1}
++.ai-ready i{background:#51d7bd;box-shadow:0 0 0 4px rgba(81,215,189,.14)}
++.ai-offline{background:rgba(240,179,90,.16);color:#ffd08c}
++.ai-offline i{background:#f0b35a}
++
++.hero{position:relative;overflow:hidden;background:radial-gradient(1100px 500px at 85% -10%,rgba(43,154,174,.35),transparent 55%),linear-gradient(180deg,#0c2137 0%,#113650 58%,#1a4a5d 100%);color:#fff;padding:64px 24px 44px}
++.hero-glow{position:absolute;pointer-events:none;border-radius:50%;filter:blur(12px);opacity:.75}
++.glow-a{width:480px;height:480px;right:-120px;top:-160px;background:radial-gradient(circle,rgba(255,163,99,.35),transparent 65%)}
++.glow-b{width:380px;height:380px;left:-150px;top:120px;background:radial-gradient(circle,rgba(52,197,191,.23),transparent 65%)}
++.hero-inner{position:relative;z-index:1;max-width:1180px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(280px,.7fr);gap:24px;align-items:center}
++.eyebrow{margin:0 0 18px;font-size:11px;font-weight:700;letter-spacing:.16em;color:#8cc9d0}
++.eyebrow .spark{color:#ffc47a;margin-right:6px}
++.eyebrow .sep{opacity:.45;margin:0 4px}
++.hero h1{margin:0;font-size:clamp(40px,5.3vw,72px);line-height:1.16;letter-spacing:-.045em;font-weight:800}
++.hero h1 em{font-style:normal;background:linear-gradient(100deg,#ffdb9c 0%,#ffb380 48%,#ff8f78 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
++.lede{margin:22px 0 0;max-width:640px;color:rgba(227,241,250,.82);font-size:16.5px;line-height:1.85}
++.lede strong{color:#fff}
++.proof-list{list-style:none;margin:28px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:10px 26px}
++.proof-list li{display:grid;grid-template-columns:28px auto;column-gap:8px;align-items:baseline}
++.proof-list b{grid-row:1/3;align-self:center;color:#ffbd7e;font-size:11px;letter-spacing:.08em}
++.proof-list span{font-weight:700;font-size:13.5px;color:#f3f9fd}
++.proof-list small{font-size:11px;color:rgba(205,226,239,.58)}
++.route-art{min-width:0}
++.route-art svg{width:100%;height:auto;display:block;overflow:visible}
++.art-sun{fill:none;stroke:rgba(255,195,116,.25);stroke-width:1}
++.art-ring{fill:none;stroke:rgba(255,255,255,.08);stroke-width:1;stroke-dasharray:3 7}
++.art-route{fill:none;stroke:url(#routeLine);stroke-width:2.4;stroke-linecap:round;stroke-dasharray:1 9}
++.art-pin{fill:#ffe0b0;stroke:#1b4d60;stroke-width:2;filter:drop-shadow(0 0 9px rgba(255,189,116,.6))}
++.pin-a{fill:#8de4dc;filter:drop-shadow(0 0 9px rgba(112,225,215,.6))}
++.art-label{fill:#e4f3fa;font-size:10px;letter-spacing:.2em;font-weight:700}
++.art-note{fill:#b6d3e0;font-size:10px;letter-spacing:.12em}
++.art-note.small{fill:#7fa4b8;letter-spacing:.06em}
++.art-plane{opacity:.92}
++
++.composer-wrap{position:relative;z-index:2;max-width:1180px;margin:36px auto 0}
++.composer{margin:0;background:#fff;color:var(--ink);border-radius:24px;padding:16px 22px 14px;border:1px solid rgba(255,255,255,.6);box-shadow:0 26px 75px rgba(0,0,0,.3)}
++.composer:focus-within{box-shadow:0 26px 75px rgba(0,0,0,.3),0 0 0 3px rgba(108,224,213,.4)}
++.composer-head{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12.5px}
++.prompt-mark{color:var(--teal);font-size:16px}
++.char-count{margin-left:auto;color:#9cafc0;font-variant-numeric:tabular-nums;font-size:11.5px}
++#wish{display:block;width:100%;min-height:76px;max-height:220px;padding:8px 0 2px;border:0;outline:0;resize:vertical;background:transparent;color:var(--ink);font-size:19px;font-weight:600;line-height:1.62}
++#wish::placeholder{color:#9fb1c1;font-weight:400;font-size:17px}
++.composer-foot{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:4px}
++.shortcut{color:#91a4b5;font-size:11.5px;white-space:nowrap}
++kbd{font-family:inherit;font-size:10px;border:1px solid #d8e2ec;border-bottom-width:2px;background:#f5f8fb;border-radius:4px;padding:1px 5px;color:#61788c}
++.generate-btn{display:inline-flex;align-items:center;gap:10px;border:0;border-radius:999px;padding:12px 22px;background:linear-gradient(120deg,#0d8582,#17a69e);color:#fff;font-size:14.5px;font-weight:800;cursor:pointer;box-shadow:0 10px 24px rgba(15,146,141,.28);transition:transform .18s,box-shadow .18s,opacity .18s;white-space:nowrap}
++.generate-btn:hover{transform:translateY(-1px);box-shadow:0 14px 30px rgba(15,146,141,.35)}
++.generate-btn:disabled{opacity:.65;cursor:wait;transform:none}
++.generate-btn i{font-style:normal;font-size:17px;line-height:1}
++.examples{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:15px 2px 0}
++.examples-label{font-size:11.5px;color:rgba(214,233,244,.62);margin-right:4px}
++.examples button{border:1px solid rgba(255,255,255,.19);background:rgba(255,255,255,.06);color:#d7e9f4;border-radius:999px;padding:7px 12px;font-size:11.5px;cursor:pointer;transition:.18s;text-align:left}
++.examples button:hover{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.35)}
++.hero-footnote{position:relative;z-index:1;max-width:1180px;margin:17px auto 0;color:rgba(199,223,236,.56);font-size:11.5px}
++.hero-footnote code{color:#b5e8e2;background:rgba(255,255,255,.08);border-radius:4px;padding:2px 5px}
++
++.workspace{max-width:1180px;margin:0 auto;padding:28px 24px 60px;scroll-margin-top:72px}
++.progress-panel{background:#fff;border:1px solid var(--line);border-radius:18px;padding:17px 20px;box-shadow:var(--shadow);margin-bottom:16px}
++.progress-head{display:flex;align-items:center;gap:10px;color:var(--ink)}
++.progress-head strong{font-size:14px}
++.progress-time{margin-left:auto;color:var(--muted);font-size:12px;flex:none}
++.spinner{width:16px;height:16px;border-radius:50%;border:2px solid #d6e9e8;border-top-color:var(--teal);animation:spin .8s linear infinite;display:inline-block;flex:none}
++@keyframes spin{to{transform:rotate(360deg)}}
++.progress-steps{display:flex;gap:6px;margin-top:12px}
++.progress-steps i{flex:1;height:4px;border-radius:4px;background:#e7eef4;overflow:hidden;position:relative}
++.progress-steps i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#1aa8a0,#6dd8d0);transform:translateX(-101%);animation:stepProgress 9s ease-in-out infinite}
++.progress-steps i:nth-child(2)::after{animation-delay:1.5s}
++.progress-steps i:nth-child(3)::after{animation-delay:3s}
++.progress-steps i:nth-child(4)::after{animation-delay:4.5s}
++@keyframes stepProgress{0%{transform:translateX(-101%)}22%,100%{transform:translateX(0)}}
++.parsed{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:13px 16px;background:#fff;border:1px solid var(--line);border-radius:16px;margin-bottom:16px;font-size:12.5px;box-shadow:0 8px 26px rgba(15,44,72,.05)}
++.parsed-title{font-weight:800;color:var(--ink);margin-right:4px}
++.parsed-chip{border-radius:999px;background:#edf6f6;color:#0c706e;padding:5px 10px;font-size:12px;font-weight:700}
++.parsed-chip.soft{background:#f2f6fa;color:#53708a;font-weight:500}
++.parsed-note{width:100%;color:var(--muted);font-size:11.5px;margin:3px 0 0}
++.error-banner{padding:14px 18px;border-radius:14px;background:#fff0ed;border:1px solid #ffd1c7;color:#a13e2a;font-size:13.5px;margin-bottom:16px}
++.error-banner strong{display:block;margin-bottom:2px}
++.notice{display:flex;gap:10px;align-items:flex-start;padding:12px 16px;border-radius:14px;font-size:12.5px;line-height:1.65;margin-bottom:16px}
++.notice.demo{background:#fff5e2;border:1px solid #f1dfb9;color:#7d5718}
++.notice.live{background:#e9f8f3;border:1px solid #bfe8da;color:#1c6d55}
++.notice strong{font-weight:800}
++
++.result-head{display:flex;justify-content:space-between;align-items:flex-end;gap:22px;margin:6px 0 18px;scroll-margin-top:74px}
++.kicker{font-size:10px;letter-spacing:.18em;font-weight:800;color:var(--teal-deep);margin-bottom:5px}
++.result-head h2{margin:0;font-size:clamp(30px,4vw,48px);line-height:1.2;letter-spacing:-.035em}
++.result-head h2 .arrow{color:var(--coral);font-weight:400;margin:0 .08em}
++.result-meta{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:10px 0 0;color:var(--ink-2);font-size:12.5px}
++.meta-dot{width:3px;height:3px;border-radius:50%;background:#9db0c0}
++.source-badge{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;font-size:11.5px;font-weight:800;white-space:nowrap;flex:none}
++.source-badge.live{background:#dff6ee;color:#136e57}
++.source-badge.demo{background:#fff0d5;color:#86601c}
++.source-badge i{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor}
++.summary-line{color:var(--ink-2);font-size:14px;line-height:1.8;margin:0 0 16px;max-width:920px}
++.trip-note{color:var(--muted);font-size:11.5px;margin:0 0 16px;padding-left:12px;border-left:2px solid #c8d9e5}
++.stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
++.stat-card{background:#fff;border:1px solid var(--line);border-radius:17px;padding:15px 17px;min-width:0;box-shadow:0 8px 22px rgba(15,44,72,.045)}
++.stat-card small{display:block;font-size:11px;color:var(--muted);margin-bottom:3px}
++.stat-card strong{display:block;font-size:24px;line-height:1.3;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
++.stat-card.accent{background:linear-gradient(140deg,#0d3d46,#116a68);border-color:transparent;color:#fff}
++.stat-card.accent small{color:#a9d7d4}
++.stat-card.accent strong{color:#fff}
++.stat-card .unit{font-size:12px;font-weight:500;color:inherit;opacity:.75;margin-left:2px}
++.result-grid{display:grid;grid-template-columns:minmax(0,1.42fr) minmax(300px,.72fr);gap:18px;align-items:start}
++.card{background:#fff;border:1px solid var(--line);border-radius:20px;box-shadow:0 10px 30px rgba(15,44,72,.06);padding:19px 21px;margin-bottom:16px}
++.card h3{font-size:13px;letter-spacing:.03em;margin:0 0 12px;display:flex;align-items:center;gap:8px;color:var(--ink)}
++.card h3 .mini-ico{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:8px;background:#e9f6f4;color:#118c87;font-size:12px}
++.day-tabs{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;scrollbar-width:thin}
++.day-tab{flex:none;border:1px solid var(--line);background:#f2f7fb;border-radius:14px;padding:9px 15px;text-align:left;cursor:pointer;color:var(--ink-2);display:flex;flex-direction:column;gap:1px;transition:.18s;min-width:104px}
++.day-tab small{font-size:9.5px;letter-spacing:.12em;font-weight:800;color:#88a0b3}
++.day-tab strong{font-size:12.5px;font-weight:700}
++.day-tab:hover{border-color:#a9cdd8}
++.day-tab.active{background:var(--night);border-color:var(--night);color:#fff;box-shadow:0 8px 18px rgba(12,33,55,.2)}
++.day-tab.active small{color:#8ad4d0}
++.day-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-end;margin:9px 2px 16px}
++.day-kicker{font-size:10px;letter-spacing:.14em;color:var(--teal-deep);font-weight:800}
++.day-head h3{font-size:23px;line-height:1.35;margin:4px 0 0;letter-spacing:-.02em}
++.day-cost{font-size:11.5px;color:var(--muted);white-space:nowrap;flex:none}
++.day-cost b{color:var(--ink);font-size:14px;margin-left:3px}
++.timeline{position:relative}
++.activity{display:grid;grid-template-columns:58px 20px minmax(0,1fr);gap:0 10px;padding-bottom:16px}
++.activity:last-child{padding-bottom:2px}
++.activity-time{font-size:12.5px;font-weight:800;color:var(--ink);padding-top:2px;font-variant-numeric:tabular-nums;letter-spacing:.01em}
++.activity-rail{position:relative}
++.activity-rail::before{content:"";position:absolute;top:6px;bottom:-8px;left:50%;width:1px;background:#d9e6ef}
++.activity:last-child .activity-rail::before{display:none}
++.activity-dot{position:absolute;left:50%;top:5px;width:9px;height:9px;border-radius:50%;background:#fff;border:2.5px solid var(--teal);transform:translateX(-50%);z-index:1}
++.activity-body{min-width:0;background:#f8fbfd;border:1px solid #e5eef5;border-radius:13px;padding:11px 13px 9px}
++.activity-title{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
++.activity-title h4{margin:0;font-size:14.5px;line-height:1.45;letter-spacing:-.01em}
++.activity-price{font-size:12px;font-weight:800;color:#176e6b;white-space:nowrap;flex:none}
++.activity-body p{margin:5px 0 7px;color:#5b7388;font-size:12px;line-height:1.65}
++.activity-meta{display:flex;flex-wrap:wrap;align-items:center;gap:7px;color:#8aa0b3;font-size:10.5px}
++.activity-meta .chip{background:#e9f4f7;color:#2a7886;border-radius:5px;padding:1px 6px;font-size:10px;font-weight:700}
++.place-link{margin-left:auto;color:#2776a6;font-weight:600;text-decoration:none}
++.place-link:hover{text-decoration:underline}
++.essentials{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:15px}
++.essential{background:#fbfcfd;border:1px solid #e8eff5;border-radius:12px;padding:10px 11px;min-width:0}
++.essential h5{margin:0 0 5px;font-size:10.5px;letter-spacing:.05em;color:#6b8499;display:flex;gap:5px;align-items:center}
++.essential p{margin:3px 0;font-size:11px;line-height:1.55;color:#48647c}
++.essential b{font-weight:700;color:var(--ink)}
++.essential .sub{color:#8da2b4;font-size:10px}
++.essential ul{list-style:none;margin:0;padding:0}
++.essential li{padding:3px 0;border-top:1px dashed #e5edf3;font-size:10.5px;line-height:1.5;color:#48647c}
++.essential li:first-child{border-top:0;padding-top:0}
++.essential li b{font-weight:700}
++
++.budget-flex{display:flex;align-items:center;gap:18px}
++.donut{width:132px;height:132px;border-radius:50%;position:relative;flex:none;display:grid;place-items:center;box-shadow:inset 0 0 0 1px rgba(255,255,255,.2)}
++.donut::before{content:"";position:absolute;inset:17px;border-radius:50%;background:#fff}
++.donut-center{position:relative;text-align:center;line-height:1.25}
++.donut-center small{display:block;font-size:9px;color:var(--muted);letter-spacing:.05em}
++.donut-center strong{display:block;font-size:19px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
++.legend{flex:1;min-width:0}
++.legend-row{display:flex;align-items:center;gap:8px;font-size:11.5px;padding:4px 0;color:#4d6880}
++.legend-row i{width:8px;height:8px;border-radius:50%;flex:none}
++.legend-row span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
++.legend-row b{font-variant-numeric:tabular-nums;color:var(--ink);font-weight:700}
++.legend-row small{color:#92a6b7;width:34px;text-align:right;font-size:10px;flex:none}
++.check-list{list-style:none;margin:0;padding:0}
++.check-item{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px dashed #e7eff5;font-size:11px;line-height:1.5}
++.check-item:first-child{border-top:0;padding-top:1px}
++.check-mark{width:17px;height:17px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:10px;font-weight:800;margin-top:1px}
++.check-item.pass .check-mark{background:#e7f6ef;color:#2d8a66}
++.check-item.unverified .check-mark{background:#fff0d8;color:#98651d}
++.check-item strong{display:block;font-weight:700;color:#38566f;font-size:11.5px}
++.check-item small{display:block;color:#8ba0b2;font-size:10px;line-height:1.5;margin-top:1px}
++.weather-list{list-style:none;margin:0;padding:0}
++.weather-list li{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:11.5px;color:#4d6880;border-top:1px dashed #e7eff5}
++.weather-list li:first-child{border-top:0}
++.weather-list .w-icon{font-size:16px;width:22px;text-align:center}
++.weather-list .w-date{width:58px;color:#8197aa;font-size:10.5px;flex:none}
++.weather-list .w-temp{font-weight:700;color:var(--ink)}
++.weather-list .w-rain{margin-left:auto;color:#6a8fa8;font-size:10.5px}
++.weather-note{margin:7px 0 0;color:#93a7b8;font-size:10px}
++.action-card{padding-top:17px}
++.action-btn{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;border-radius:11px;padding:10px 13px;font-size:12.5px;font-weight:700;cursor:pointer;transition:.16s;margin-top:8px;text-align:center}
++.action-btn:first-of-type{margin-top:0}
++.action-btn.primary{background:var(--night);color:#fff;border:1px solid var(--night)}
++.action-btn.primary:hover{background:#183d5e}
++.action-btn.soft{background:#f4f8fb;color:#3c607e;border:1px solid #d9e6f1}
++.action-btn.soft:hover{background:#edf4f9;border-color:#b9d2e5}
++.action-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
++.action-row .action-btn{margin-top:0}
++.trip-footnote{margin:16px 0 0;padding-top:13px;border-top:1px solid #e0eaf2;color:#8197aa;font-size:10.5px;line-height:1.7}
++.empty-state{color:#6d8498;text-align:center;padding:40px 20px;background:#fff;border:1px dashed #cbdce8;border-radius:20px}
++.site-footer{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;max-width:1180px;margin:0 auto;padding:0 24px 30px;color:#8197aa;font-size:10.5px}
++#toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);background:#0c2137;color:#fff;padding:11px 18px;border-radius:999px;font-size:12.5px;box-shadow:0 14px 34px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:.22s;z-index:60;max-width:calc(100vw - 30px);text-align:center}
++#toast.show{opacity:1;transform:translate(-50%,0)}
++body.is-loading .generate-btn{pointer-events:none}
++[hidden]{display:none!important}
++
++@media(max-width:980px){
++  .hero{padding-top:44px}
++  .hero-inner{grid-template-columns:1fr}
++  .route-art{display:none}
++  .result-grid{grid-template-columns:1fr}
++  .side-panel{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
++  .side-panel .card{margin-bottom:16px}
++  .side-panel .action-card{grid-column:1/-1}
++}
++@media(max-width:640px){
++  .topbar{padding:11px 16px}
++  .brand{font-size:19px}
++  .brand-mark{width:29px;height:29px;border-radius:9px;font-size:14px}
++  .nav-ghost{display:none}
++  .ai-pill{font-size:11px;padding:6px 9px}
++  .hero{padding:36px 16px 32px}
++  .hero h1{font-size:38px}
++  .lede{font-size:14.5px;line-height:1.75}
++  .proof-list{gap:8px 16px;margin-top:20px}
++  .proof-list small{display:none}
++  .composer{padding:13px 15px 12px;border-radius:19px}
++  #wish{font-size:16px;min-height:88px}
++  #wish::placeholder{font-size:14.5px}
++  .shortcut{display:none}
++  .composer-foot{justify-content:flex-end}
++  .generate-btn{padding:11px 18px;font-size:13px}
++  .examples{gap:6px}
++  .examples-label{width:100%}
++  .examples button{font-size:10.5px;padding:6px 10px}
++  .workspace{padding:20px 15px 40px}
++  .result-head{display:block}
++  .result-head .source-badge{display:inline-flex;margin-top:12px}
++  .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
++  .stat-card{padding:12px 13px}
++  .stat-card strong{font-size:21px}
++  .card{padding:16px;border-radius:17px}
++  .day-head h3{font-size:20px}
++  .activity{grid-template-columns:48px 18px minmax(0,1fr);gap:0 7px}
++  .activity-body{padding:10px 11px 8px}
++  .activity-title h4{font-size:13px}
++  .activity-body p{font-size:11.5px}
++  .essentials{grid-template-columns:1fr}
++  .side-panel{display:block}
++  .budget-flex{gap:14px}
++  .donut{width:118px;height:118px}
++  .donut::before{inset:15px}
++  .site-footer{display:block;padding:0 16px 24px}
++  .site-footer span{display:block;margin-top:4px}
++  .hero-footnote{font-size:10px}
++}
++@media print{.topbar,.hero,.site-footer,#toast{display:none}.workspace{padding:0;max-width:none}.card{box-shadow:none;break-inside:avoid}}
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/demo.html" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/demo.html"
+new file mode 100644
+index 0000000..3ca4708
+--- /dev/null
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/demo.html"
+@@ -0,0 +1,105 @@
++<!doctype html>
++<html lang="zh-CN">
++<head>
++  <meta charset="utf-8">
++  <meta name="viewport" content="width=device-width, initial-scale=1">
++  <meta name="theme-color" content="#0d2136">
++  <meta name="description" content="Trip Agent 一句话旅行 Demo：输入一句自然语言，生成可视化行程、预算、检查结果与可分享链接。">
++  <title>Trip Agent · 一句话旅行 Demo</title>
++  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
++  <link rel="stylesheet" href="/demo.css?v=2">
++</head>
++<body>
++  <a class="skip-link" href="#wish">跳到输入框</a>
++  <header class="topbar">
++    <a class="brand" href="/" aria-label="Trip Agent 首页"><span class="brand-mark">✦</span>Trip<span class="brand-accent">Agent</span></a>
++    <nav class="topnav" aria-label="主导航">
++      <a href="/index.html" class="nav-ghost">完整工作台 <span aria-hidden="true">↗</span></a>
++      <span class="ai-pill ai-checking" id="ai-status" title="正在检查服务状态"><i aria-hidden="true"></i><span>检查连接…</span></span>
++    </nav>
++  </header>
++
++  <main>
++    <section class="hero" id="top">
++      <div class="hero-glow glow-a" aria-hidden="true"></div>
++      <div class="hero-glow glow-b" aria-hidden="true"></div>
++      <div class="hero-inner">
++        <div class="hero-copy">
++          <p class="eyebrow"><span class="spark">✦</span> AI TRAVEL COPILOT <span class="sep">/</span> ONE SENTENCE DEMO</p>
++          <h1>把想去的地方，<br><em>说成一张行程单。</em></h1>
++          <p class="lede">不用填表。告诉我从哪出发、想去哪、玩几天、几个人、预算多少——<strong>Trip Agent</strong> 会把一句话变成有吃有住、算得清钱、还能继续改的旅行计划。</p>
++          <ul class="proof-list" aria-label="功能特点">
++            <li><b>01</b><span>说人话</span><small>自然语言 → 结构化需求</small></li>
++            <li><b>02</b><span>看行程</span><small>时间线 · 预算图 · 核对项</small></li>
++            <li><b>03</b><span>接着改</span><small>进入完整工作台继续 Copilot</small></li>
++          </ul>
++        </div>
++        <div class="route-art" aria-hidden="true">
++          <svg viewBox="0 0 440 330" role="img">
++            <defs>
++              <linearGradient id="routeLine" x1="0" x2="1">
++                <stop offset="0" stop-color="#5cd4d0"/><stop offset="1" stop-color="#ffb36b"/>
++              </linearGradient>
++            </defs>
++            <circle cx="334" cy="78" r="60" class="art-sun"></circle>
++            <circle cx="334" cy="78" r="92" class="art-ring"></circle>
++            <path d="M56 266 C120 170, 178 258, 240 180 S350 97, 380 122" class="art-route"/>
++            <circle cx="56" cy="266" r="7" class="art-pin pin-a"></circle>
++            <circle cx="380" cy="122" r="8" class="art-pin pin-b"></circle>
++            <text x="22" y="310" class="art-label">SHANGHAI</text>
++            <text x="350" y="160" class="art-label">CHENGDU</text>
++            <g class="art-plane" transform="translate(237 174) rotate(-34)">
++              <path d="M-14 0 L14 0 M0 -15 L7 0 L0 15 M7 0 L19 -5 M7 0 L18 6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
++            </g>
++            <text x="38" y="60" class="art-note">3 days · 2 people</text>
++            <text x="38" y="84" class="art-note small">¥5,000 · one sentence</text>
++          </svg>
++        </div>
++      </div>
++
++      <div class="composer-wrap">
++        <form class="composer" id="wish-form" novalidate>
++          <label class="sr-only" for="wish">用一句话描述你的旅行</label>
++          <div class="composer-head">
++            <span class="prompt-mark" aria-hidden="true">✦</span>
++            <span>用一句话告诉我，你想去哪？</span>
++            <span class="char-count" id="char-count">0 / 300</span>
++          </div>
++          <textarea id="wish" name="wish" rows="3" maxlength="300" autocomplete="off" placeholder="例如：我想从上海去成都玩3天，2个人，预算5000，不想早起，喜欢美食和 Citywalk"></textarea>
++          <div class="composer-foot">
++            <span class="shortcut"><kbd>Enter</kbd> 发送 · <kbd>Shift</kbd>+<kbd>Enter</kbd> 换行</span>
++            <button type="submit" class="generate-btn" id="submit-wish"><span>生成我的行程</span><i aria-hidden="true">→</i></button>
++          </div>
++        </form>
++        <div class="examples" id="examples" aria-label="示例输入">
++          <span class="examples-label">不会写？点一个试试</span>
++          <button type="button" data-wish="我想从上海去成都玩3天，2个人，预算5000，不想早起，喜欢美食和 Citywalk">上海 → 成都 · 3天 · 5000</button>
++          <button type="button" data-wish="从上海去杭州玩2天，1个人，预算2500，慢节奏，喜欢自然风光">上海 → 杭州 · 2天 · 2500</button>
++          <button type="button" data-wish="从上海去北京玩4天，2个人，预算10000，带爸妈，每天最多3个景点">北京 · 4天 · 带爸妈</button>
++          <button type="button" data-wish="从上海去西安玩3天，2个人，预算6000，美食优先，喜欢博物馆">西安 · 3天 · 美食 + 博物馆</button>
++        </div>
++      </div>
++      <p class="hero-footnote">演示模式无需密钥：未配置大模型时展示本地样例；配置 <code>TRIP_AGENT_KEY_FILE</code> 后，同一句话会由真实 DeepSeek 生成。</p>
++    </section>
++
++    <section class="workspace" id="workspace" hidden aria-live="polite">
++      <div class="progress-panel" id="progress" hidden>
++        <div class="progress-head"><span class="spinner" aria-hidden="true"></span><strong id="progress-title">正在听懂你的旅行愿望…</strong><span class="progress-time" id="progress-time">用时 0s</span></div>
++        <div class="progress-steps" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
++      </div>
++
++      <div class="parsed" id="parsed" hidden></div>
++      <div class="error-banner" id="error-banner" hidden role="alert"></div>
++      <div id="result"></div>
++    </section>
++  </main>
++
++  <footer class="site-footer">
++    <span>Trip Agent · 一句话旅行 Demo · 课程项目</span>
++    <span>金额均为规划估算；票价、房价、开放时间与路线未实时核验，出行前请核对。</span>
++  </footer>
++  <div id="toast" role="status" aria-live="polite"></div>
++  <noscript><p style="color:#fff;text-align:center;padding:20px">这个演示需要启用 JavaScript。</p></noscript>
++  <script src="/demo.js?v=2" defer></script>
++</body>
++</html>
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/demo.js" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/demo.js"
+new file mode 100644
+index 0000000..a8b8759
+--- /dev/null
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/demo.js"
+@@ -0,0 +1,585 @@
++/* Trip Agent · 一句话旅行 Demo. No framework, no build step. */
++const $ = id => document.getElementById(id);
++const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
++const money = value => '¥' + Math.round(Number(value) || 0).toLocaleString('zh-CN');
++const copy = value => JSON.parse(JSON.stringify(value));
++const KEY = 'trip-agent-v1';
++const TODAY = new Date().toLocaleDateString('sv-SE', {timeZone: 'Asia/Shanghai'});
++const BUDGET_COLORS = {activities:'#e57a5d', meals:'#e9b44c', lodging:'#31837f', transport:'#3c76a5'};
++const BUDGET_LABELS = {activities:'景点体验', meals:'餐饮', lodging:'住宿', transport:'交通'};
++const WEATHER_NAMES = code => code == null ? '天气未知' : code === 0 ? '晴' : code <= 3 ? '多云' : code <= 48 ? '雾' : code <= 67 ? '雨' : code <= 77 ? '雪' : code <= 82 ? '阵雨' : code <= 86 ? '阵雪' : code <= 99 ? '雷雨' : '天气未知';
++const WEATHER_ICONS = code => code == null ? '◌' : code === 0 ? '☀️' : code <= 3 ? '⛅' : code <= 48 ? '🌫️' : code <= 67 ? '🌧️' : code <= 77 ? '❄️' : code <= 82 ? '🌦️' : code <= 86 ? '🌨️' : '⛈️';
++const state = {health:false, model:'', parsed:null, trip:null, dayIndex:0, demo:false, demoReason:'', loading:false, sample:null, samplePromise:null};
++let progressTimer = null;
++let loadingStarted = 0;
++
++/* ------------------------------------------------------------------ dates */
++function addDays(iso, count) {
++  const d = new Date(`${iso}T00:00:00Z`);
++  d.setUTCDate(d.getUTCDate() + count);
++  return d.toISOString().slice(0, 10);
++}
++function dateLabel(iso) {
++  if (!iso) return '';
++  return `${Number(iso.slice(5, 7))}月${Number(iso.slice(8, 10))}日`;
++}
++function dateRange(trip) {
++  if (!trip.start_date) return '';
++  return `${trip.start_date} 至 ${trip.end_date} · ${trip.duration} 天`;
++}
++
++/* ------------------------------------------------------------------ parsing */
++const KNOWN_CITIES = ['成都','上海','北京','杭州','西安','重庆','广州','深圳','南京','苏州','厦门','三亚','大理','丽江','青岛','长沙','武汉','香港','澳门','东京','大阪','京都','首尔','曼谷','新加坡','巴黎','伦敦','纽约','悉尼','冰岛','西藏','新疆','云南','海南'];
++const PREFERENCE_RULES = [
++  [/美食|好吃|小吃|吃货|吃吃喝喝/, '美食'],
++  [/自然风光|风景|山水|海边|海岛|雪山|湖/, '自然风光'],
++  [/博物馆|展览|历史|文化/, '博物馆'],
++  [/citywalk|city walk|城市漫步|逛街|压马路/i, 'Citywalk'],
++  [/亲子|带娃|孩子|小朋友/, '亲子'],
++  [/慢节奏|悠闲|放松|不赶|慢游|发呆/, '慢节奏'],
++  [/购物|买买买|商场/, '购物'],
++  [/摄影|拍照|出片/, '摄影'],
++  [/咖啡/, '咖啡']
++];
++function cnNumber(text) {
++  if (/^\d+$/.test(text)) return Number(text);
++  const digits = {零:0,一:1,二:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9};
++  if (text === '十') return 10;
++  if (text.includes('十')) {
++    const [left, right] = text.split('十');
++    return (left ? digits[left] || 0 : 1) * 10 + (right ? digits[right] || 0 : 0);
++  }
++  let value = 0;
++  for (const ch of text) value = value * 10 + (digits[ch] ?? 0);
++  return value || 0;
++}
++function parseWish(rawText) {
++  const text = String(rawText || '').trim();
++  if (!text) return {error: '先告诉我你的旅行愿望吧，比如“从上海去成都玩3天，2个人，预算5000”。'};
++  const working = text.replace(/\d{1,2}\s*月\s*\d{1,2}\s*[日号]/g, ' ').replace(/\d{4}-\d{2}-\d{2}/g, ' ');
++  let origin = '';
++  let originDefault = false;
++  let destination = '';
++  let destinationDefault = false;
++  const fromMatch = text.match(/从\s*([\u4e00-\u9fa5]{2,8}?)\s*(?:出发|去|到|飞|坐|乘|前往|动身)/);
++  if (fromMatch) origin = fromMatch[1];
++  if (!origin) {
++    const imMatch = text.match(/(?:我在|人在|坐标|目前在)\s*([\u4e00-\u9fa5]{2,6})/);
++    if (imMatch) origin = imMatch[1];
++  }
++  const cityHits = [];
++  for (const city of KNOWN_CITIES) {
++    let index = text.indexOf(city);
++    while (index >= 0) { cityHits.push({city, index}); index = text.indexOf(city, index + 1); }
++  }
++  cityHits.sort((a, b) => a.index - b.index);
++  if (origin) {
++    origin = KNOWN_CITIES.find(city => origin.includes(city)) || origin;
++  }
++  const otherHits = cityHits.filter(hit => hit.city !== origin);
++  if (otherHits.length) destination = otherHits[0].city;
++  if (!destination) {
++    const toMatch = text.match(/(?:想去|想去的地方是|目的地|去|到|前往|飞往|飞)\s*([\u4e00-\u9fa5]{2,10}?)(?=玩|旅游|旅行|逛|待|呆|住|自由行|，|,|。|！|!|\s|$)/);
++    if (toMatch && !/^(哪|哪里|哪儿|什么地方)$/.test(toMatch[1])) destination = toMatch[1];
++  }
++  if (!destination) return {error: '没听出你想去哪里。可以试试：“我想从上海去成都玩3天，2个人，预算5000”。'};
++  if (!origin) {
++    originDefault = true;
++    origin = destination === '上海' ? '北京' : '上海';
++  }
++  let days = 0;
++  const dayMatch = working.match(/(\d+|[零一二两三四五六七八九十]+)\s*(?:天|日|晚)/);
++  if (dayMatch) days = cnNumber(dayMatch[1]);
++  if (!days && /周末/.test(text)) days = 2;
++  if (!days && /一周|一个星期/.test(text)) days = 7;
++  if (!days) days = 3;
++  let dayNote = '';
++  if (days > 10) { days = 10; dayNote = '演示原型目前最多规划 10 天，已按 10 天处理。'; }
++  if (days < 1) days = 1;
++  let party = 0;
++  const partyMatch = working.match(/(\d+|[零一二两三四五六七八九十]+)\s*个?\s*人/);
++  if (partyMatch) party = cnNumber(partyMatch[1]);
++  if (!party) party = 2;
++  if (party < 1) party = 1;
++  if (party > 12) party = 12;
++  let budget = 5000;
++  let budgetAssumed = true;
++  const unit = {'万':10000,'w':10000,'W':10000,'千':1000,'k':1000,'K':1000};
++  const budgetKeyword = text.match(/(?:总预算|预算|总花费|花费|费用)\D{0,8}?(\d+(?:\.\d+)?)\s*(万|千|[wWkK])?/);
++  const budgetUnit = text.match(/(\d+(?:\.\d+)?)\s*(万|千|[wWkK])?\s*(?:元|块)(?:钱)?/);
++  let rawBudget = 0;
++  if (budgetKeyword) { rawBudget = parseFloat(budgetKeyword[1]) * (unit[budgetKeyword[2]] || 1); budgetAssumed = false; }
++  else if (budgetUnit) { rawBudget = parseFloat(budgetUnit[1]) * (unit[budgetUnit[2]] || 1); budgetAssumed = false; }
++  if (rawBudget) {
++    if (/人均/.test(text)) rawBudget *= party;
++    budget = Math.round(rawBudget);
++  }
++  if (budget < 100) budget = 100;
++  if (budget > 100000) budget = 100000;
++  const preferences = [...new Set(PREFERENCE_RULES.filter(([pattern]) => pattern.test(text)).map(([, label]) => label))].join('、') || '随心探索';
++  const dateMatch = text.match(/(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/);
++  let start = addDays(TODAY, 7);
++  let dateAssumed = true;
++  if (dateMatch) {
++    const nowYear = Number(TODAY.slice(0, 4));
++    let year = dateMatch[1] ? Number(dateMatch[1]) : nowYear;
++    let candidate = `${year}-${String(Number(dateMatch[2])).padStart(2, '0')}-${String(Number(dateMatch[3])).padStart(2, '0')}`;
++    if (!dateMatch[1] && candidate < TODAY) candidate = `${year + 1}-${candidate.slice(5)}`;
++    if (candidate >= TODAY && candidate <= addDays(TODAY, 365)) { start = candidate; dateAssumed = false; }
++  }
++  const end = addDays(start, days - 1);
++  const assumptions = [];
++  if (originDefault) assumptions.push(`没说出发地，先按 ${origin} 出发`);
++  if (dateAssumed) assumptions.push(`没说具体日期，先按 ${dateLabel(start)} 出发`);
++  if (budgetAssumed) assumptions.push(`没说预算，先按 ${money(budget)} 算`);
++  if (dayNote) assumptions.push(dayNote);
++  return {raw:text, origin, destination, days, partySize:party, budget, preferences,
++    custom_requirements:text.slice(0, 300), start_date:start, end_date:end, assumptions,
++    originDefault, dateAssumed, budgetAssumed};
++}
++
++/* ------------------------------------------------------------------ generic helpers */
++function apiHeaders() {
++  let id = '';
++  try { id = localStorage.getItem('trip-agent-client-v1') || ''; } catch {}
++  if (!/^[A-Za-z0-9_-]{8,64}$/.test(id)) {
++    id = ((crypto.randomUUID && crypto.randomUUID()) || `demo-${Date.now()}-${Math.random().toString(36).slice(2)}`).slice(0, 64);
++    try { localStorage.setItem('trip-agent-client-v1', id); } catch {}
++  }
++  return {'Content-Type':'application/json', 'X-Trip-Client':id};
++}
++async function apiPost(path, body) {
++  let response;
++  try {
++    response = await fetch(path, {method:'POST', headers:apiHeaders(), body:JSON.stringify(body), signal:AbortSignal.timeout ? AbortSignal.timeout(120000) : undefined});
++  } catch { throw new Error('连接行程服务失败，请确认服务已启动'); }
++  let result;
++  try { result = await response.json(); } catch { throw new Error('服务返回的数据无法读取'); }
++  if (!response.ok) throw new Error(result.error || '请求失败，请稍后重试');
++  return result;
++}
++function toast(text) {
++  const node = $('toast');
++  node.textContent = text;
++  node.classList.add('show');
++  clearTimeout(toast._timer);
++  toast._timer = setTimeout(() => node.classList.remove('show'), 3200);
++}
++function download(name, content, type) {
++  const url = URL.createObjectURL(new Blob([content], {type: `${type};charset=utf-8`}));
++  const a = document.createElement('a'); a.href = url; a.download = name; a.click();
++  setTimeout(() => URL.revokeObjectURL(url), 1000);
++}
++function setLoading(isLoading) {
++  state.loading = isLoading;
++  document.body.classList.toggle('is-loading', isLoading);
++  const button = $('submit-wish');
++  button.disabled = isLoading;
++  button.innerHTML = isLoading ? '<span>正在规划…</span><i aria-hidden="true">···</i>' : '<span>生成我的行程</span><i aria-hidden="true">→</i>';
++}
++function startProgress() {
++  $('progress').hidden = false;
++  loadingStarted = Date.now();
++  const titles = ['正在听懂你的旅行愿望…','正在把你的需求变成逐日行程…','正在核对时间、交通和预算…','快要好了，正在排版可视化…'];
++  let tick = 0;
++  clearInterval(progressTimer);
++  $('progress-title').textContent = titles[0];
++  $('progress-time').textContent = '用时 0s';
++  progressTimer = setInterval(() => {
++    const seconds = Math.floor((Date.now() - loadingStarted) / 1000);
++    $('progress-time').textContent = `用时 ${seconds}s`;
++    const next = Math.min(3, Math.floor(seconds / 2));
++    $('progress-title').textContent = titles[next];
++    if (tick++ === 35) clearInterval(progressTimer);
++  }, 1000);
++}
++function stopProgress() { clearInterval(progressTimer); $('progress').hidden = true; }
++
++/* ------------------------------------------------------------------ health / sample */
++function paintHealth() {
++  const pill = $('ai-status');
++  pill.classList.remove('ai-checking','ai-ready','ai-offline');
++  if (state.health) {
++    pill.classList.add('ai-ready');
++    pill.title = '已配置 DeepSeek 密钥，将由真实大模型生成';
++    pill.innerHTML = '<i aria-hidden="true"></i><span>DeepSeek 已连接</span>';
++  } else {
++    pill.classList.add('ai-offline');
++    pill.title = '未检测到可用密钥；将展示本地演示样例（配置 TRIP_AGENT_KEY_FILE 后可接入真实模型）';
++    pill.innerHTML = '<i aria-hidden="true"></i><span>演示样例模式</span>';
++  }
++}
++async function loadHealth() {
++  try {
++    const response = await fetch('/api/health', {cache:'no-store'});
++    const data = await response.json();
++    state.health = !!data.ready; state.model = data.model || '';
++  } catch { state.health = false; }
++  paintHealth();
++}
++function loadSample() {
++  if (state.sample) return Promise.resolve(state.sample);
++  if (!state.samplePromise) {
++    state.samplePromise = fetch('/demo-sample.json', {cache:'force-cache'}).then(r => r.ok ? r.json() : null).then(s => { state.sample = s; return s; }).catch(() => null);
++  }
++  return state.samplePromise;
++}
++
++/* ------------------------------------------------------------------ cost helpers */
++function dayTotal(day) {
++  return (Number(day.transport_cost) || 0)
++    + (day.activities || []).reduce((sum, item) => sum + (Number(item.cost) || 0), 0)
++    + (day.meals || []).reduce((sum, item) => sum + (Number(item.cost) || 0), 0)
++    + (Number(day.lodging && day.lodging.cost) || 0)
++    + (day.travel_legs || []).reduce((sum, leg) => sum + (Number(leg.cost) || 0), 0);
++}
++function costCategories(trip) {
++  const result = {activities:0, meals:0, lodging:0, transport:0};
++  for (const day of trip.days || []) {
++    result.activities += (day.activities || []).reduce((sum, item) => sum + (Number(item.cost) || 0), 0);
++    result.meals += (day.meals || []).reduce((sum, item) => sum + (Number(item.cost) || 0), 0);
++    result.lodging += Number(day.lodging && day.lodging.cost) || 0;
++    result.transport += (Number(day.transport_cost) || 0) + (day.travel_legs || []).reduce((sum, leg) => sum + (Number(leg.cost) || 0), 0);
++  }
++  return result;
++}
++function totalCost(trip) { return Object.values(costCategories(trip)).reduce((a,b) => a + b, 0); }
++function demoChecks(trip) {
++  const total = totalCost(trip);
++  return {estimated_cost:total, budget:trip.budget, within_budget:total <= trip.budget, cost_not_increased:true,
++    items:[
++      {id:'structure', label:'天数与每日食宿、往返交通齐全', status:'passed', detail:`共 ${trip.duration} 天；每日有餐、过夜日有住宿、首尾日有往返交通`},
++      {id:'timeline', label:'时间线已按规则预排', status:'passed', detail:'演示样例按活动时长与每餐 60 分钟预留排布；未调用大模型'},
++      {id:'travel_legs', label:'往返交通方向与日期正确', status:'passed', detail:`去程 ${trip.origin}→${trip.destination} 在第 1 天；返程在第 ${trip.duration} 天`},
++      {id:'budget', label:'总费用估算不超过全程预算', status:'passed', detail:`估算 ${money(total)} ≤ 预算 ${money(trip.budget)}`},
++      {id:'price_verification', label:'实时票价、房价与开放时间核验', status:'unverified', detail:'未接入实时票务/酒店/开放时间接口；所有金额和开放信息为规划估算，出行前请自行核对。'}
++    ]};
++}
++
++/* ------------------------------------------------------------------ offline local demo */
++const LOCAL_PLACES = {
++  成都: [['宽窄巷子','漫步老街，品尝成都小吃',0],['人民公园','喝盖碗茶，感受城市慢生活',15],['春熙路','逛街与晚餐',80],['武侯祠','了解三国历史',50],['锦里','漫游传统街巷',60],['杜甫草堂','参观诗人故居',50],['成都博物馆','欣赏城市历史展览',0],['文殊院','走访古寺与周边街区',0],['建设路','寻找本地风味',70]],
++  上海: [['外滩','沿江欣赏城市建筑',0],['南京东路','步行街漫游',30],['豫园','体验老上海街区',40],['武康路','梧桐街道 Citywalk',0],['上海博物馆','欣赏艺术与历史藏品',0],['新天地','街区漫游与晚餐',90]],
++  北京: [['故宫博物院','参观宫殿与展览',60],['景山公园','俯瞰中轴线',10],['南锣鼓巷','胡同漫游',40],['天坛公园','游览古代祭祀建筑',35],['前门大街','品尝北京风味',80],['国家博物馆','参观历史展览',0]],
++  杭州: [['西湖','湖滨散步与观景',0],['断桥','沿湖轻松漫步',0],['南宋御街','老街与地方小吃',50],['灵隐寺','参观古寺',45],['中国丝绸博物馆','了解丝绸文化',0],['河坊街','夜游街区',60]],
++  西安: [['陕西历史博物馆','看周秦汉唐文物，提前核对预约信息',0],['西安城墙','城墙骑行或漫步，俯看古城',54],['回民街','寻找西安小吃与烟火气',0],['大雁塔北广场','看城市地标与夜幕灯光',0],['碑林博物馆','看历代书法碑刻',65],['永兴坊','品尝陕西各地小吃',0],['钟鼓楼广场','老城中心漫步',0],['大唐不夜城','夜游步行街，体验唐风灯影',0],['西安博物院','在小雁塔旁了解城市历史',0]]
++};
++function buildLocalTrip(parsed) {
++  const city = parsed.destination;
++  const base = LOCAL_PLACES[city];
++  const places = base || [[`${city}城市中心`, `抵达${city}的城市中心，熟悉街区与交通（通用演示模板，请核对具体地点）`, 0], [`${city}当地博物馆`, `了解${city}的历史文化，开放时间请核对`, 0], [`${city}特色街区`, `漫步当地街区，体验日常烟火气（通用演示模板）`, 50], [`${city}城市公园`, `在城市公园里放慢脚步，休息与看风景`, 0]];
++  const per = parsed.partySize;
++  const lodgingCost = Math.round(Math.min(1200, Math.max(140, parsed.budget * 0.22 / Math.max(1, parsed.days - 1))));
++  const travelCost = Math.round(Math.min(1400, Math.max(220, parsed.budget * 0.15)));
++  const days = [];
++  for (let i = 0; i < parsed.days; i++) {
++    const last = i === parsed.days - 1;
++    const count = i === 0 && parsed.days === 1 ? 2 : (last && parsed.days > 1 ? 2 : 3);
++    const activities = Array.from({length: count}, (_, j) => {
++      const place = places[(i * 3 + j) % places.length];
++      return {time:['09:30','13:30','16:30'][j], place: place[0], description: place[1], cost: Number(place[2]) || 0, category: Number(place[2]) > 0 ? '体验' : '景点', duration_minutes: 90};
++    });
++    const meals = [
++      {meal_type:'早餐', time:'07:30', place:`${city}住处附近早餐铺`, description:'当地早餐，费用为全员规划估算', cost:Math.round(22 * per)},
++      {meal_type:'午餐', time:'12:00', place:`${city}当地风味小馆`, description:'午餐规划估算，具体门店与营业时间待核对', cost:Math.round(65 * per)},
++      {meal_type:'晚餐', time:'18:30', place:`${city}特色小吃街`, description:'晚餐规划估算，具体门店与营业时间待核对', cost:Math.round(85 * per)}
++    ];
++    const travel_legs = [];
++    if (parsed.origin !== city) {
++      if (i === 0) travel_legs.push({phase:'去程', mode:'高铁 / 航班', from:parsed.origin, to:city, description:'建议预留半天抵达；实际班次、票价与时长待查询', cost:travelCost, duration_minutes:240});
++      if (last) travel_legs.push({phase:'返程', mode:'高铁 / 航班', from:city, to:parsed.origin, description:'建议预留去车站或机场的时间；实际班次与票价待查询', cost:travelCost, duration_minutes:240});
++    }
++    days.push({day:i + 1, title: i === 0 ? `抵达${city} · 初见城市` : last ? `${city}收尾 · 准备返程` : `${city}慢游 · 第 ${i + 1} 天`, transport_cost:36 * per, transport_plan:'公共交通 + 步行（演示估算）', activities, meals, lodging: last ? null : {name:`${city}市中心地铁口附近经济型酒店`, area:'市中心 / 地铁站周边', description:'区域与类型建议，具体房源和房价待查询', cost:lodgingCost}, travel_legs});
++  }
++  // keep a rough local sample inside the user's budget (it is only a demo, still mathematically consistent)
++  let total = days.reduce((sum, day) => sum + dayTotal(day), 0);
++  if (total > parsed.budget) {
++    const factor = (parsed.budget * 0.94) / total;
++    for (const day of days) {
++      day.transport_cost = Math.floor(day.transport_cost * factor);
++      for (const item of day.activities) item.cost = Math.floor(item.cost * factor);
++      for (const meal of day.meals) meal.cost = Math.floor(meal.cost * factor);
++      if (day.lodging) day.lodging.cost = Math.floor(day.lodging.cost * factor);
++      for (const leg of day.travel_legs) leg.cost = Math.floor(leg.cost * factor);
++    }
++    total = days.reduce((sum, day) => sum + dayTotal(day), 0);
++    if (total <= 0) { days[0].transport_cost += 1; total = 1; }
++  }
++  const trip = {id:crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), origin:parsed.origin, destination:city, start_date:parsed.start_date, end_date:parsed.end_date, duration:parsed.days, party_size:per, budget:parsed.budget, preferences:parsed.preferences, custom_requirements:parsed.custom_requirements, source:'demo', complete_plan:true, previous:null, protected_days:[], keep_cost:false, conversation:[], days, estimated_total:total, data_note:`演示模式：这是一份本地规则生成的${city}示例行程，未调用大模型；景点、餐饮、住宿与交通金额均为${per}人规划估算，出行前请核对。`, demo:true};
++  trip.checks = demoChecks(trip);
++  return trip;
++}
++function tripFromSample(parsed, sample) {
++  if (!sample) return null;
++  if (parsed.destination !== '成都' || parsed.origin !== '上海' || parsed.days !== 3 || parsed.partySize !== 2 || parsed.budget < 4230) return null;
++  const trip = copy(sample);
++  trip.id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
++  trip.origin = parsed.origin; trip.destination = parsed.destination;
++  trip.start_date = parsed.start_date; trip.end_date = parsed.end_date;
++  trip.duration = parsed.days; trip.party_size = parsed.partySize; trip.budget = parsed.budget;
++  trip.preferences = parsed.preferences; trip.custom_requirements = parsed.custom_requirements;
++  trip.source = 'demo'; trip.complete_plan = true; trip.previous = null; trip.protected_days = []; trip.keep_cost = false; trip.conversation = [];
++  trip.estimated_total = totalCost(trip);
++  trip.data_note = '演示样例：未调用大模型；景点、餐饮、住宿与交通金额均为 2 人规划估算，出行前请核对。';
++  trip.checks = demoChecks(trip);
++  return trip;
++}
++
++/* ------------------------------------------------------------------ result rendering */
++function budgetDonutHtml(trip) {
++  const cats = costCategories(trip);
++  const total = Math.max(1, Object.values(cats).reduce((a,b) => a + b, 0));
++  let cursor = 0;
++  const stops = [];
++  for (const key of ['activities','meals','lodging','transport']) {
++    const pct = cats[key] / total * 100;
++    if (pct > 0) stops.push(`${BUDGET_COLORS[key]} ${cursor.toFixed(2)}% ${(cursor + pct).toFixed(2)}%`);
++    cursor += pct;
++  }
++  const gradient = `conic-gradient(${stops.length ? stops.join(',') : '#dbe6ee 0 100%'})`;
++  const legend = ['activities','meals','lodging','transport'].map(key => `<div class="legend-row"><i style="background:${BUDGET_COLORS[key]}"></i><span>${BUDGET_LABELS[key]}</span><b>${money(cats[key])}</b><small>${Math.round(cats[key] / total * 100)}%</small></div>`).join('');
++  return `<div class="budget-flex"><div class="donut" style="background:${gradient}"><div class="donut-center"><small>预计花费</small><strong>${money(total)}</strong></div></div><div class="legend">${legend}</div></div>`;
++}
++function checksHtml(trip) {
++  const items = Array.isArray(trip.checks && trip.checks.items) ? trip.checks.items : [];
++  if (!items.length) return '<p class="trip-note">这份行程没有附带结构化检查结果。</p>';
++  return `<ul class="check-list">${items.map(item => {
++    const good = item.status === 'passed';
++    return `<li class="check-item ${good ? 'pass' : 'unverified'}"><span class="check-mark">${good ? '✓' : '!'}</span><div><strong>${esc(item.label)}</strong><small>${esc(item.detail || '')}</small></div></li>`;
++  }).join('')}</ul>`;
++}
++function weatherHtml(trip) {
++  const days = trip.weather && trip.weather.days ? trip.weather.days : {};
++  const keys = Object.keys(days).sort();
++  if (!keys.length) return `<p class="weather-note">${esc(trip.weather_error || '暂无天气预报：目的地未找到，或日期超出未来 16 天。')}</p>`;
++  return `<ul class="weather-list">${keys.map(key => { const w = days[key]; return `<li><span class="w-icon">${WEATHER_ICONS(w.code)}</span><span class="w-date">${dateLabel(key)}</span><span class="w-temp">${esc(w.low)}–${esc(w.high)}°C</span><span>${WEATHER_NAMES(w.code)}</span><span class="w-rain">降水 ${esc(w.rain ?? '—')}%</span></li>`; }).join('')}</ul><p class="weather-note">Open-Meteo 预报 · 出行前请复查</p>`;
++}
++function activityRows(day, destination) {
++  return (day.activities || []).map(item => {
++    const query = encodeURIComponent(`${destination} ${item.place}`);
++    return `<div class="activity">
++      <div class="activity-time">${esc(item.time)}</div>
++      <div class="activity-rail"><span class="activity-dot"></span></div>
++      <div class="activity-body">
++        <div class="activity-title"><h4>${esc(item.place)}</h4><span class="activity-price">${money(item.cost || 0)}</span></div>
++        <p>${esc(item.description || '')}</p>
++        <div class="activity-meta"><span class="chip">${esc(item.category || '体验')}</span><span>约 ${esc(item.duration_minutes ?? '—')} 分钟</span><a class="place-link" target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/search?query=${query}">地图 ↗</a></div>
++      </div>
++    </div>`;
++  }).join('');
++}
++function essentialsHtml(day) {
++  const meals = (day.meals || []).map(meal => `<li><b>${esc(meal.meal_type)} ${esc(meal.time)}</b> · ${esc(meal.place)} <span class="sub">${money(meal.cost)}</span></li>`).join('') || '<li>当天未安排餐饮</li>';
++  const lodging = day.lodging ? `<p><b>${esc(day.lodging.name)}</b></p><p class="sub">${esc(day.lodging.area)} · ${esc(day.lodging.description || '')} · ${money(day.lodging.cost)}</p>` : '<p>返程日，无过夜住宿。</p>';
++  const legs = (day.travel_legs || []).map(leg => `<li><b>${esc(leg.phase)} · ${esc(leg.mode)}</b><br>${esc(leg.from)} → ${esc(leg.to)} <span class="sub">${money(leg.cost)} · 约 ${esc(leg.duration_minutes)} 分钟</span></li>`).join('');
++  return `<div class="essentials">
++    <div class="essential"><h5>🍜 餐饮</h5><ul>${meals}</ul></div>
++    <div class="essential"><h5>🏨 住宿</h5>${lodging}</div>
++    <div class="essential"><h5>🚉 交通</h5><ul><li><b>市内</b> · ${esc(day.transport_plan || '按当日行程选择')} <span class="sub">${money(day.transport_cost)}</span></li>${legs}</ul></div>
++  </div>`;
++}
++function renderDay() {
++  const trip = state.trip;
++  if (!trip) return;
++  const day = trip.days[state.dayIndex] || trip.days[0];
++  const total = dayTotal(day);
++  $('day-content').innerHTML = `
++    <div class="day-head">
++      <div><span class="day-kicker">DAY ${day.day} · ${dateLabel(addDays(trip.start_date, day.day - 1))}</span><h3>${esc(day.title || `第 ${day.day} 天`)}</h3></div>
++      <span class="day-cost">当天约<b>${money(total)}</b></span>
++    </div>
++    <div class="timeline">${activityRows(day, trip.destination)}</div>
++    ${essentialsHtml(day)}
++  `;
++  document.querySelectorAll('.day-tab').forEach((tab, idx) => tab.classList.toggle('active', idx === state.dayIndex));
++}
++function renderParsed(parsed) {
++  const chip = (label) => `<span class="parsed-chip">${esc(label)}</span>`;
++  $('parsed').hidden = false;
++  $('parsed').innerHTML = `<span class="parsed-title">✦ 我先听懂了你说的</span>${chip(`${parsed.origin} → ${parsed.destination}`)}${chip(`${parsed.days} 天`)}${chip(`${parsed.partySize} 人`)}${chip(`预算 ${money(parsed.budget)}`)}${chip(parsed.preferences)}${parsed.assumptions && parsed.assumptions.length ? `<p class="parsed-note">默认假设：${esc(parsed.assumptions.join('；'))}。如果不对，可以补一句“从杭州出发”或“预算8000”。</p>` : ''}`;
++}
++function renderResult(trip, parsed) {
++  state.trip = trip; state.dayIndex = 0;
++  const total = totalCost(trip);
++  const remaining = Number(trip.budget) - total;
++  const cats = costCategories(trip);
++  const perPerson = Math.round(total / Math.max(1, trip.party_size));
++  const dateText = `${dateLabel(trip.start_date)} → ${dateLabel(trip.end_date)}`;
++  const prefText = trip.preferences && trip.preferences !== '随心探索' ? trip.preferences : '';
++  const dayTabs = trip.days.map((d, i) => `<button type="button" class="day-tab${i === 0 ? ' active' : ''}" data-day="${i}"><small>DAY ${d.day}</small><strong>${esc(d.title || `${d.day}`)}</strong></button>`).join('');
++  const notice = state.demo
++    ? `<div class="notice demo"><span>◌</span><div><strong>当前展示的是演示样例</strong> · ${esc(state.demoReason || '还未连接大模型；配置 DeepSeek 密钥后，同一句话会由真实模型生成。')}</div></div>`
++    : `<div class="notice live"><span>✓</span><div><strong>真实模型生成</strong> · DeepSeek 返回的结构化行程已通过服务端校验，可进入完整工作台继续修改。</div></div>`;
++  $('result').innerHTML = `<article class="trip-result">
++    <header class="result-head">
++      <div>
++        <div class="kicker">YOUR TRIP · AT A GLANCE</div>
++        <h2>${esc(trip.origin)} <span class="arrow">→</span> ${esc(trip.destination)}</h2>
++        <div class="result-meta"><span>${esc(dateText)}</span><span class="meta-dot"></span><span>${esc(trip.party_size)} 人</span>${prefText ? `<span class="meta-dot"></span><span>${esc(prefText)}</span>` : ''}</div>
++      </div>
++      <span class="source-badge ${state.demo ? 'demo' : 'live'}"><i></i>${state.demo ? '演示样例 · 未调用大模型' : 'DeepSeek 实时生成'}</span>
++    </header>
++    ${notice}
++    <p class="summary-line">${esc(trip.summary || '')}</p>
++    <p class="trip-note">${esc(trip.data_note || '')}</p>
++    <div class="stat-grid">
++      <div class="stat-card accent"><small>全程总预算</small><strong>${money(trip.budget)}</strong></div>
++      <div class="stat-card"><small>预计花费（全员）</small><strong>${money(total)}</strong></div>
++      <div class="stat-card"><small>预算结余</small><strong style="color:${remaining < 0 ? '#cf4634' : '#147c68'}">${money(remaining)}</strong></div>
++      <div class="stat-card"><small>人均预计</small><strong>${money(perPerson)}</strong></div>
++    </div>
++    <div class="result-grid">
++      <section class="itinerary-panel card">
++        <div class="day-tabs" role="tablist" aria-label="按天查看行程">${dayTabs}</div>
++        <div id="day-content"></div>
++        <p class="trip-footnote">行程为 AI / 本地规则生成的规划参考；开放时间、票价、班次与房源均未实时核验。点击活动后的“地图 ↗”可跳转 OpenStreetMap 搜索地点。</p>
++      </section>
++      <aside class="side-panel">
++        <section class="card"><h3><span class="mini-ico">¥</span>钱花在哪里</h3>${budgetDonutHtml(trip)}</section>
++        <section class="card"><h3><span class="mini-ico">✓</span>系统核对</h3>${checksHtml(trip)}</section>
++        <section class="card"><h3><span class="mini-ico">☁</span>旅行天气</h3><div id="weather-box"><p class="weather-note">正在查看目的地天气…</p></div></section>
++        <section class="card action-card">
++          <h3><span class="mini-ico">↗</span>把这份计划用起来</h3>
++          <button type="button" class="action-btn primary" data-action="workbench">进入完整工作台 · 继续修改 →</button>
++          <div class="action-row"><button type="button" class="action-btn soft" data-action="markdown">↓ Markdown</button><button type="button" class="action-btn soft" data-action="json">↓ JSON</button></div>
++          <div class="action-row"><button type="button" class="action-btn soft" data-action="copy">复制分享文案</button><button type="button" class="action-btn soft" data-action="link">复制分享链接</button></div>
++        </section>
++      </aside>
++    </div>
++  </article>`;
++  renderDay();
++  document.querySelectorAll('.day-tab').forEach(tab => tab.addEventListener('click', () => { state.dayIndex = Number(tab.dataset.day); renderDay(); }));
++  $('result').querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', () => handleAction(button.dataset.action)));
++  loadWeather(trip);
++}
++async function loadWeather(trip) {
++  const box = $('weather-box');
++  if (!box) return;
++  try {
++    const data = await apiPost('/api/weather/forecast', {destination:trip.destination, start_date:trip.start_date, end_date:trip.end_date});
++    trip.weather = data;
++    const still = $('weather-box');
++    if (still) still.innerHTML = data.status === 'location_not_found' ? '<p class="weather-note">未找到目的地天气位置，请核对城市名称。</p>' : weatherHtml(trip);
++  } catch {
++    trip.weather_error = '天气暂时无法读取（可能网络或服务繁忙），不影响行程展示。';
++    const still = $('weather-box');
++    if (still) still.innerHTML = '<p class="weather-note">天气暂时无法读取，不影响行程展示。</p>';
++  }
++}
++
++/* ------------------------------------------------------------------ actions */
++function tripMarkdown(trip) {
++  const lines = [`# ${trip.origin} → ${trip.destination} ${trip.duration} 日行程`, '', `日期：${trip.start_date} 至 ${trip.end_date} · ${trip.party_size} 人 · 预算 ${money(trip.budget)} · 预计 ${money(totalCost(trip))}`, '', trip.summary || '', '', trip.data_note || ''];
++  for (const day of trip.days) {
++    lines.push('', `## Day ${day.day} · ${day.title}`, '');
++    for (const a of day.activities) lines.push(`- ${a.time} **${a.place}**：${a.description}（${money(a.cost)}，约 ${a.duration_minutes} 分钟）`);
++    if (day.meals && day.meals.length) { lines.push('', '餐饮：'); for (const m of day.meals) lines.push(`- ${m.time} ${m.meal_type} · ${m.place}：${m.description}（${money(m.cost)}）`); }
++    if (day.lodging) lines.push('', `住宿：${day.lodging.name}（${day.lodging.area}）· ${money(day.lodging.cost)}`);
++    lines.push('', `市内交通：${day.transport_plan}（${money(day.transport_cost)}）`);
++    for (const leg of day.travel_legs || []) lines.push(`- ${leg.phase}：${leg.from} → ${leg.to} · ${leg.mode}（${money(leg.cost)}，约 ${leg.duration_minutes} 分钟）`);
++  }
++  return lines.join('\n');
++}
++function saveToWorkbench(trip) {
++  try {
++    const list = JSON.parse(localStorage.getItem(KEY) || '[]');
++    const arr = Array.isArray(list) ? list.filter(item => item && item.id !== trip.id) : [];
++    arr.unshift(trip);
++    localStorage.setItem(KEY, JSON.stringify(arr.slice(0, 30)));
++    return true;
++  } catch { toast('浏览器存储空间不足，无法保存到完整工作台'); return false; }
++}
++function handleAction(action) {
++  const trip = state.trip;
++  if (!trip) return;
++  if (action === 'markdown') return download(`${trip.destination}-一句话行程.md`, tripMarkdown(trip), 'text/markdown');
++  if (action === 'json') return download(`${trip.destination}-一句话行程.json`, JSON.stringify({...trip, previous:undefined}, null, 2), 'application/json');
++  if (action === 'copy') {
++    const text = tripMarkdown(trip);
++    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => toast('行程文案已复制，可以直接发给同行的人')).catch(() => toast('复制失败，请使用 Markdown 下载'));
++    else toast('当前浏览器不支持一键复制，请使用 Markdown 下载');
++    return;
++  }
++  if (action === 'link') {
++    const link = `${location.origin}${location.pathname}?wish=${encodeURIComponent(state.parsed ? state.parsed.raw : '')}`;
++    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(() => toast('分享链接已复制：对方打开后会看到同一句话')).catch(() => toast(link));
++    else toast(link);
++    return;
++  }
++  if (action === 'workbench') {
++    if (!saveToWorkbench(trip)) return;
++    toast('已保存到完整工作台，正在打开…');
++    setTimeout(() => { location.href = '/index.html#itinerary'; }, 250);
++  }
++}
++
++/* ------------------------------------------------------------------ generate flow */
++function showError(message) {
++  $('error-banner').hidden = false;
++  $('error-banner').innerHTML = `<strong>还差一点点</strong>${esc(message)}`;
++}
++function clearError() { $('error-banner').hidden = true; $('error-banner').textContent = ''; }
++function validateParsed(parsed) {
++  if (!parsed || parsed.error) return parsed && parsed.error ? parsed.error : '没听懂这句话';
++  return '';
++}
++async function runWish(rawText) {
++  if (state.loading) return;
++  clearError();
++  const text = String(rawText || '').trim();
++  if (!text) return showError('先写一句旅行愿望吧，比如“从上海去成都玩3天，2个人，预算5000”。');
++  const parsed = parseWish(text);
++  const error = validateParsed(parsed);
++  if (error) { $('workspace').hidden = true; return showError(error); }
++  state.parsed = parsed;
++  state.demoReason = '';
++  $('result').innerHTML = '';
++  $('parsed').hidden = true;
++  $('workspace').hidden = false;
++  renderParsed(parsed);
++  setLoading(true);
++  startProgress();
++  $('workspace').scrollIntoView({behavior:'smooth', block:'start'});
++  let trip = null;
++  let failure = '';
++  if (state.health) {
++    try {
++      const result = await apiPost('/api/trips/generate', {origin:parsed.origin, destination:parsed.destination, start_date:parsed.start_date, end_date:parsed.end_date, duration:parsed.days, party_size:parsed.partySize, budget:parsed.budget, preferences:parsed.preferences, custom_requirements:parsed.custom_requirements});
++      trip = {id:(crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), origin:parsed.origin, destination:parsed.destination, start_date:parsed.start_date, end_date:parsed.end_date, duration:parsed.days, party_size:parsed.partySize, budget:parsed.budget, preferences:parsed.preferences, custom_requirements:parsed.custom_requirements, source:'deepseek', previous:null, days:result.days, complete_plan:true, protected_days:[], keep_cost:false, conversation:[], checks:result.checks, model:result.model, data_note:`DeepSeek 规划参考：${String(result.summary || '').replace(/[。！？!?.]+$/u, '')}。景点、餐饮、住宿与交通均为 ${parsed.partySize} 人合计估算；具体房源、票价、班次及开放时间尚未实时核验。`, summary:result.summary || ''};
++      trip.estimated_total = totalCost(trip);
++      state.demo = false;
++    } catch (err) { failure = err.message || String(err); }
++  }
++  if (!trip) {
++    const sample = await loadSample();
++    trip = tripFromSample(parsed, sample) || buildLocalTrip(parsed);
++    state.demo = true;
++    state.demoReason = state.health ? `大模型调用失败：${failure || '未知错误'}。先展示本地演示样例，配置正确的密钥后重试即可。` : '还未连接大模型；当前用本地示例数据展示完整界面。配置 DeepSeek 密钥后，同一句话会由真实模型生成。';
++    state.trip = trip;
++  }
++  stopProgress();
++  setLoading(false);
++  renderResult(trip, parsed);
++  $('workspace').scrollIntoView({behavior:'smooth', block:'start'});
++}
++
++/* ------------------------------------------------------------------ wiring */
++async function init() {
++  loadHealth();
++  loadSample();
++  const textarea = $('wish');
++  const counter = $('char-count');
++  const updateCount = () => { counter.textContent = `${textarea.value.length} / 300`; };
++  textarea.addEventListener('input', updateCount);
++  textarea.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); $('wish-form').requestSubmit(); } });
++  $('wish-form').addEventListener('submit', event => { event.preventDefault(); runWish(textarea.value); });
++  $('examples').querySelectorAll('[data-wish]').forEach(button => button.addEventListener('click', () => { textarea.value = button.dataset.wish; updateCount(); $('wish-form').requestSubmit(); }));
++  const query = new URLSearchParams(location.search);
++  const shared = query.get('wish');
++  if (shared) { textarea.value = shared.slice(0, 300); updateCount(); setTimeout(() => $('wish-form').requestSubmit(), 150); }
++  updateCount();
++  // reflect health state once loaded; also allow clicking the status pill to retry health check
++  $('ai-status').addEventListener('click', () => loadHealth());
++  document.title = 'Trip Agent · 一句话旅行 Demo';
++}
++init();
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/index.html" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/index.html"
+index 07b1d91..a9993f5 100644
+--- "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/index.html"
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/index.html"
+@@ -8,7 +8,7 @@
+ <body>
+   <header class="site-header"><div class="nav container">
+     <a class="brand" href="#home" aria-label="Trip Agent 首页"><span class="brand-mark">✦</span><span>Trip<span class="brand-accent">Agent</span></span></a>
+-    <nav aria-label="主导航"><a href="#planner">开始规划</a><a href="#itinerary">我的行程</a><a href="#how">使用指南</a></nav>
++    <nav aria-label="主导航"><a href="/demo.html">一句话体验</a><a href="#planner">开始规划</a><a href="#itinerary">我的行程</a><a href="#how">使用指南</a></nav>
+     <span class="nav-tag"><i class="status-dot"></i> 本地演示模式</span>
+   </div></header>
+   <main id="home">
+@@ -31,7 +31,7 @@
+         <label class="field"><span>结束日期 <b>*</b></span><div class="input-shell"><span class="field-icon">▦</span><input id="end-date" type="date" required></div></label>
+         <label class="field"><span>出行人数 <b>*</b></span><div class="input-shell"><span class="field-icon">♧</span><input id="party-size" type="number" min="1" max="12" value="2" required><small>人</small></div></label>
+         <label class="field"><span>全程总预算 <b>*</b></span><div class="input-shell"><span class="field-icon">¥</span><input id="budget" type="number" min="100" max="100000" value="5000" required><small>全员合计</small></div></label>
+-      </div><div class="preference-picker"><span class="picker-title">旅行偏好 <small>可多选</small></span><div class="preference-tags" role="group" aria-label="旅行偏好"><button type="button" data-preference="美食" aria-pressed="false">美食</button><button type="button" data-preference="自然风光" aria-pressed="false">自然风光</button><button type="button" data-preference="博物馆" aria-pressed="false">博物馆</button><button type="button" data-preference="Citywalk" aria-pressed="false">Citywalk</button><button type="button" data-preference="亲子" aria-pressed="false">亲子</button><button type="button" data-preference="慢节奏" aria-pressed="false">慢节奏</button><button type="button" data-preference="购物" aria-pressed="false">购物</button><button type="button" data-preference="摄影" aria-pressed="false">摄影</button></div></div><label class="field custom-field"><span>自定义要求 <small>可选</small></span><textarea id="custom-requirements" maxlength="300" rows="2" placeholder="例如：带老人出行，少走路；每天 10 点后出发；需要素食餐厅"></textarea></label><div class="form-bottom"><div class="quick-examples"><span>试试：</span><button type="button" data-preset="成都">成都美食漫游</button><button type="button" data-preset="上海">上海城市探索</button><button type="button" data-preset="杭州">杭州慢旅行</button></div><button class="primary-btn" id="generate-btn" type="submit">生成我的行程 <span>↗</span></button></div><button class="showcase-btn" id="showcase-trip-btn" type="button">无需密钥，打开完整示例行程 ↗</button><p class="form-footnote">总预算包含活动、餐饮、住宿及交通估算 · 实际票价和房价未实时查询</p></form>
++      </div><div class="preference-picker"><span class="picker-title">旅行偏好 <small>可多选</small></span><div class="preference-tags" role="group" aria-label="旅行偏好"><button type="button" data-preference="美食" aria-pressed="false">美食</button><button type="button" data-preference="自然风光" aria-pressed="false">自然风光</button><button type="button" data-preference="博物馆" aria-pressed="false">博物馆</button><button type="button" data-preference="Citywalk" aria-pressed="false">Citywalk</button><button type="button" data-preference="亲子" aria-pressed="false">亲子</button><button type="button" data-preference="慢节奏" aria-pressed="false">慢节奏</button><button type="button" data-preference="购物" aria-pressed="false">购物</button><button type="button" data-preference="摄影" aria-pressed="false">摄影</button></div></div><label class="field custom-field"><span>自定义要求 <small>可选</small></span><textarea id="custom-requirements" maxlength="300" rows="2" placeholder="例如：带老人出行，少走路；每天 10 点后出发；需要素食餐厅"></textarea></label><div class="form-bottom"><div class="quick-examples"><span>试试：</span><button type="button" data-preset="成都">成都美食漫游</button><button type="button" data-preset="上海">上海城市探索</button><button type="button" data-preset="杭州">杭州慢旅行</button></div><button class="primary-btn" id="generate-btn" type="submit">生成我的行程 <span>↗</span></button></div><button class="showcase-btn" id="showcase-trip-btn" type="button">无需密钥，打开完整示例行程 ↗</button><a class="showcase-btn" href="/demo.html" style="display:block;text-align:center;text-decoration:none">✦ 一句话生成行程 · 新 Demo ↗</a><p class="form-footnote">总预算包含活动、餐饮、住宿及交通估算 · 实际票价和房价未实时查询</p></form>
+     </div></section>
+     <section class="workspace container" id="itinerary"><div class="workspace-heading"><div><span class="section-kicker">YOUR ITINERARY</span><h2>行程工作台 <span class="heading-spark">✳</span></h2><p>按天查看安排，随时告诉助手你想怎么改。</p></div><button class="text-btn" id="new-trip-btn">＋ 新建行程</button></div>
+       <div class="workspace-grid"><aside class="side-panel"><div class="panel-title"><span class="panel-icon">◫</span><h3>我的行程</h3></div><div id="trip-list" class="trip-list"><div class="empty-small">还没有保存的行程。<br>从上方创建第一趟旅行吧。</div></div><div class="side-tip"><span>✦</span><div><strong>规划小贴士</strong><p>先生成初稿，再通过自然语言逐步调整，更容易得到适合自己的节奏。</p></div></div></aside>
+diff --git a/README.md b/README.md
+index 28a2af4..314cbca 100644
+--- a/README.md
++++ b/README.md
+@@ -12,6 +12,15 @@
+ 
+ “代码实现版本”的材料已整理：含需求分析、实现方案、真实场景验证与效果评估的[项目报告](01-AI旅行助手/09.项目报告/项目报告.md)、[可编辑 Word 报告](01-AI旅行助手/09.项目报告/TripAgent项目报告.docx)，以及约 **4 分 6 秒**的[演示视频](01-AI旅行助手/08.演示视频和照片/TripAgent演示Demo.mp4)。视频由真实网页操作截图分镜剪辑，配中文合成旁白和字幕，省略接口等待时间。提交位置与验证依据见[提交清单](01-AI旅行助手/09.项目报告/提交清单.md)。
+ 
++## 一句话旅行 Demo（新增）
++
++启动服务后打开 [http://127.0.0.1:8765/demo.html](http://127.0.0.1:8765/demo.html)（首页导航“一句话体验”也可进入）。在输入框里直接说一句话，例如“我想从上海去成都玩3天，2个人，预算5000，不想早起，喜欢美食和 Citywalk”：
++
++- 页面本地解析出发地、目的地、天数、人数、预算和偏好（不额外调用模型），随后调用 `/api/trips/generate`；配置 `TRIP_AGENT_KEY_FILE` 后会由真实 DeepSeek 返回结构化行程。
++- 结果可视化展示逐日时间线与食宿交通、费用环图、系统核对项（含黄色“未核验”提示）、Open-Meteo 天气、地图搜索链接；支持复制分享文案/链接、下载 Markdown/JSON，以及把行程保存到 `localStorage` 后进入完整工作台继续 Copilot 修改。
++- **没有配置密钥时也可演示**：页面会明确标注“演示样例 · 未调用大模型”，按输入使用内置成都样例或本地规则样例渲染；不会把演示样例冒充真实 AI 结果。
++- 输入框支持 Enter 发送、Shift+Enter 换行；示例芯片可直接点击生成。`demo-sample.json` 为调整过时间冲突、能通过新版校验的演示样例；`demo.js` 中本地规则只用于展示，不经过模型。
++
+ ## 队员快速预览：无需密钥
+ 
+ 准备 Python 3.10 或更新版本、Git 和浏览器。在终端执行：
+@@ -64,4 +73,4 @@ cd '01-AI旅行助手/06.源代码/trip-agent'
+ python3 -m unittest discover -s tests -v
+ ```
+ 
+-当前 18 个用例覆盖：活动–活动、活动–用餐、用餐–用餐重叠，跨午夜，错误去返程端点与日期，全零费用，结构化检查与未核验项，JSON 解析错误重试、不可重试错误，保护日期/费用约束中文表达，实际变更日期与字段，以及 10 天完整修订请求体不超过上限。真实模型可用率、事实准确性和用户采用率仍需按评测方案实测；仓库内单测不代表这些结果。
++当前 19 个用例覆盖：活动–活动、活动–用餐、用餐–用餐重叠，跨午夜，错误去返程端点与日期（含站名兼容），全零费用，结构化检查与未核验项，JSON 解析错误重试、不可重试错误，保护日期/费用约束中文表达，实际变更日期与字段，以及 10 天完整修订请求体不超过上限。真实模型可用率、事实准确性和用户采用率仍需按评测方案实测；仓库内单测不代表这些结果。
 -- 
 2.55.0.windows.5
 

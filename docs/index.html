@@ -15,15 +15,33 @@ pre{background:#f2f6fa;border:1px solid #dce7f1;border-radius:7px;padding:14px 1
 a{color:var(--blue)}hr{border:0;border-top:1px solid #dae5ef;margin:26px 0}
 ul,ol{padding-left:24px}li{margin:5px 0}
 @media(max-width:680px){main{padding:22px 18px 40px}h1{font-size:24px}h2{font-size:20px}body{font-size:15px}}
-</style></head><body><main><h1>Trip Agent · 校验与修订可信度增强</h1>
+</style></head><body><main><h1>Trip Agent · 校验增强 + 一句话旅行 Demo</h1>
 <blockquote>
-<p>基于 <a href="https://github.com/Jolyndra/trip-agent">Jolyndra/trip-agent</a>（<code>main@992bf10</code>）的一次独立补充贡献。<br />
-本仓库<strong>只包含新增/修改的补丁、说明与验证证据</strong>，不复制原项目的课程材料与业务代码；应用补丁即可得到完整可运行版本。</p>
+<p>基于 <a href="https://github.com/Jolyndra/trip-agent">Jolyndra/trip-agent</a> 最新 <code>main@c3c40f4</code> 的补充贡献。<br />
+本仓库<strong>只保存新增/修改的补丁、说明、演示 PPT 与验证证据</strong>，不复制原项目的业务代码与课程材料；对原仓库应用补丁（或直接看 fork 分支）即可获得完整可运行版本。</p>
 </blockquote>
-<p><strong>一句话：把“模型说行程满足约束”升级为“服务端逐项校验、界面展示真实核对结果、修订只动允许日期、异常可重试”。</strong></p>
-<p><img alt="生成后的系统核对：预算构成与结构化检查徽章" src="06_验证截图_生成后的系统核对.png" /></p>
-<p><img alt="修改预览：真实检查项、未核验提示与字段级差异" src="07_验证截图_修改预览与字段差异.png" /></p>
-<h2>这次补了什么</h2>
+<p><strong>一句话：把“模型说行程满足约束”升级为“服务端逐项校验、界面展示真实核对结果、修订只动允许日期”；再加上“说一句话就生成可视化行程”的 <code>/demo.html</code>。</strong></p>
+<blockquote>
+<p>正在向原仓库提交 PR：<a href="https://github.com/Jolyndra/trip-agent/pull/1">Jolyndra/trip-agent#1</a><br />
+fork 分支（可直接查看完整整合后代码）：<a href="https://github.com/lianjingfan4-cloud/trip-agent/tree/contribution/validation-hardening">lianjingfan4-cloud/trip-agent @ contribution/validation-hardening</a></p>
+</blockquote>
+<h2>一句话旅行 Demo（新增）</h2>
+<p>在首页导航和表单区增加“一句话体验”入口；打开 <code>/demo.html</code>，输入一句自然语言：</p>
+<blockquote>
+<p>我想从上海去成都玩3天，2个人，预算5000，不想早起，喜欢美食和 Citywalk</p>
+</blockquote>
+<ul>
+<li><strong>听得懂</strong>：浏览器本地把句子解析为出发地、目的地、天数、人数、预算、偏好与额外要求，不额外消耗模型调用；没说日期/预算会在页面显示“默认假设”。</li>
+<li><strong>两种模式都诚实</strong>：配置 <code>TRIP_AGENT_KEY_FILE</code> 时为真实 DeepSeek 生成，页面标“DeepSeek 实时生成”；没有 Key 或调用失败时明确标“演示样例 · 未调用大模型”，使用内置成都样例 / 本地规则渲染，不冒充真实 AI。</li>
+<li><strong>不只文字</strong>：逐日时间线、食宿交通明细、预算环图、结构化核对项（含黄色“未核验”项）、Open-Meteo 天气、地点 OpenStreetMap 搜索链接、复制分享文案/链接、Markdown/JSON 下载。</li>
+<li><strong>能继续改</strong>：点击“进入完整工作台 · 继续修改 →”把行程存入 <code>localStorage</code> 并跳到原工作台，可继续使用 Copilot 局部修订、字段级预览、应用与撤销。</li>
+</ul>
+<p><img alt="一句话输入页" src="demo-input.png" /></p>
+<p><img alt="可视化结果页（无 Key 演示样例模式）" src="demo-result.png" /></p>
+<blockquote>
+<p>截图来自无 Key 的真实本地服务 + 演示样例数据；页面明确标“演示样例 · 未调用大模型”。接真实 Key 后同一界面由 DeepSeek 返回数据。</p>
+</blockquote>
+<h2>校验与修订可信度增强（本次核心）</h2>
 <table>
 <thead>
 <tr>
@@ -36,7 +54,7 @@ ul,ol{padding-left:24px}li{margin:5px 0}
 <tr>
 <td>硬约束校验</td>
 <td>只查活动–活动重叠；活动与午餐同刻、全零费用、错误去返程都能通过</td>
-<td>新增活动–用餐、用餐–用餐重叠（每餐按 60 分钟预留）、不跨午夜、去返程 <code>from/to</code> 与出发/目的地一致、去程仅首日/返程仅末日、全部费用为 0 拒绝</td>
+<td>新增活动–用餐、用餐–用餐重叠（每餐按 60 分钟预留）、不跨午夜、去返程 <code>from/to</code> 指向出发地/目的地（兼容“上海虹桥站/成都东站”等站名）、去程仅首日/返程仅末日、全部费用为 0 拒绝</td>
 </tr>
 <tr>
 <td>可解释结果</td>
@@ -66,34 +84,41 @@ ul,ol{padding-left:24px}li{margin:5px 0}
 <tr>
 <td>测试与文档</td>
 <td>6 个校验函数单测，无端到端验证</td>
-<td><strong>18 个单测全部通过</strong>；无头 Edge + mock DeepSeek 走通生成→修订预览→应用→撤销，页面脚本错误为 0；项目内 6 份文档同步更新</td>
+<td><strong>19 个单测全部通过</strong>；无头 Edge + mock DeepSeek 走通生成→修订预览→应用→撤销，页面脚本错误为 0；无 Key 真实本地服务验证成都/杭州样例与保存到完整工作台；项目内 6 份文档同步更新</td>
 </tr>
 </tbody>
 </table>
+<h2>展示 PPT</h2>
+<ul>
+<li><a href="TripAgent_一句话旅行_展示.pptx">docs/TripAgent_一句话旅行_展示.pptx</a>：11 页，含逐页演讲者备注；可直接放映。</li>
+<li><a href="TripAgent_一句话旅行_展示.pdf">docs/TripAgent_一句话旅行_展示.pdf</a>：同内容 PDF 备份。</li>
+<li><a href="demo-guide.html">docs/10_一句话Demo与展示PPT使用说明.md</a>：怎么跑 Demo、怎么现场演示、PPT 怎么讲。</li>
+<li>截图见 <a href="demo-input.png">docs/demo-input.png</a>、<a href="demo-result.png">docs/demo-result.png</a>，更多在 <code>docs/</code>。</li>
+</ul>
 <h2>验证结果</h2>
 <ul>
-<li><code>python -m unittest discover -s tests -v</code>：<strong>Ran 18 tests in 0.004s — OK</strong>，原始输出见 <a href="08_unittest原始输出.txt">08_unittest原始输出.txt</a>。</li>
-<li>补丁在干净基线 <code>992bf10</code> 上实测 <code>git am</code> 可应用，应用后 18 个测试通过。</li>
-<li>浏览器端到端（mock DeepSeek）结果见 <a href="09_浏览器端到端验证记录.json">09_浏览器端到端验证记录.json</a>：生成后 5 个 passed + 1 个 unverified；修订预览只列“每日标题、景点与活动”两个变化字段，旧写死文案检测为 <code>false</code>；应用后第 1 天仍 09:00、第 2 天 10:30；撤销恢复 09:00；<code>pageErrors=[]</code>。</li>
+<li><code>python -m unittest discover -s tests -v</code>：<strong>Ran 19 tests in 0.005s — OK</strong>（原 6 个 + 新增 13 个）。</li>
+<li>补丁在干净基线 <code>c3c40f4</code> 上可 <code>git am</code> 应用（两个提交）；应用后测试通过。</li>
+<li>浏览器端到端（mock DeepSeek）：生成 → 预览 → 应用 → 撤销，<code>pageErrors=0</code>；无 Key 真实服务：<code>/demo.html</code> 展示成都样例 ¥4,230、杭州本地样例，保存后在 <code>/index.html#itinerary</code> 正常显示；390×844 移动端无横向溢出。</li>
+<li>真实场景 ¥4,230 为团队在 <code>992bf10</code> 上既有真实调用样例（上海→成都、3天、2人、预算 ¥5,000），已保存在团队报告与演示视频中。</li>
 </ul>
-<p><strong>诚实边界</strong>：本机没有可用的 DeepSeek Key，未调用真实 DeepSeek API；端到端验证使用的是 mock 模型，验证的是服务端校验、重试路径与前端联动，不代表真实模型的生成质量/成功率/延迟。酒店、票务、铁路、实时 POI 仍未接入，<code>unverified</code> 是明确标注而非已完成核验。分享/导入/删除行程、手动编辑餐/住/交通等原需求缺口不在本次范围。</p>
+<p><strong>诚实边界</strong>：本机没有可用 DeepSeek Key，未调用真实 DeepSeek API；本次新增 Demo 与校验的端到端验证使用 mock 模型 + 真实本地服务。酒店、票务、铁路、实时 POI 仍未接入，<code>unverified</code> 是明确标注而非已完成核验。分享/导入/删除、手动编辑餐/住/交通等原需求缺口不在本次范围。分享链接只编码输入句子，不编码整份行程；要保留精确结果请用 Markdown/JSON 导出。</p>
 <h2>如何应用补丁</h2>
 <pre><code class="language-bash">git clone https://github.com/Jolyndra/trip-agent.git
 cd trip-agent
-git checkout -b contribution/validation-hardening 992bf10
+git checkout -b contribution/validation-hardening c3c40f4
 git am /path/to/02_TripAgent_改进补丁.patch
 
 cd '01-AI旅行助手/06.源代码/trip-agent'
 python -m unittest discover -s tests -v
-python server.py          # 打开 http://127.0.0.1:8765/
+python server.py          # 打开 http://127.0.0.1:8765/demo.html
 </code></pre>
 <ul>
-<li>基线：<code>992bf10</code>；贡献提交内容对应本地提交 <code>fd93cfc</code>；改动规模 <strong>12 个文件，+486 / -72 行</strong>。</li>
-<li>补丁文件：<a href="https://github.com/lianjingfan4-cloud/trip-agent-validation-hardening/blob/main/02_TripAgent_改进补丁.patch">02_TripAgent_改进补丁.patch</a></li>
+<li>基线：<code>c3c40f4</code>；贡献分支 commits：<code>a946e1e</code>（校验增强）+ <code>6458932</code>（一句话 Demo），合并为 <a href="https://github.com/lianjingfan4-cloud/trip-agent-validation-hardening/blob/main/02_TripAgent_改进补丁.patch">02_TripAgent_改进补丁.patch</a>（<code>git am</code> 会依次应用 2 个提交）；共 <strong>16 个文件，+1,643 / -74 行</strong>。</li>
 <li>真实使用 DeepSeek 时按原项目 README 在仓库外保存 Key，并用 <code>TRIP_AGENT_KEY_FILE=/abs/path/to/deepseek.key</code> 启动；本仓库不含任何密钥。</li>
 <li>可选环境变量：<code>TRIP_AGENT_MODEL_TIMEOUT</code>（默认 45）、<code>TRIP_AGENT_MODEL_BUDGET</code>（默认 90）、<code>TRIP_AGENT_THINKING</code>（默认 <code>disabled</code>）。</li>
 </ul>
-<h2>文档与证据</h2>
+<h2>文件与证据</h2>
 <table>
 <thead>
 <tr>
@@ -103,33 +128,45 @@ python server.py          # 打开 http://127.0.0.1:8765/
 </thead>
 <tbody>
 <tr>
+<td><a href="https://github.com/lianjingfan4-cloud/trip-agent-validation-hardening/blob/main/02_TripAgent_改进补丁.patch">02_TripAgent_改进补丁.patch</a></td>
+<td>完整补丁（2 个提交，可 <code>git am</code>）</td>
+</tr>
+<tr>
+<td><a href="TripAgent_一句话旅行_展示.pptx">docs/TripAgent_一句话旅行_展示.pptx</a></td>
+<td>11 页展示 PPT（含备注）</td>
+</tr>
+<tr>
+<td><a href="TripAgent_一句话旅行_展示.pdf">docs/TripAgent_一句话旅行_展示.pdf</a></td>
+<td>展示 PPT 的 PDF 备份</td>
+</tr>
+<tr>
+<td><a href="demo-guide.html">docs/10_一句话Demo与展示PPT使用说明.md</a></td>
+<td>Demo 启动、现场演示步骤、PPT 使用方式</td>
+</tr>
+<tr>
 <td><a href="01_TripAgent_补充贡献说明.pdf">docs/01_TripAgent_补充贡献说明.pdf</a></td>
-<td>贡献说明完整版（可直接转发给组员）</td>
+<td>校验阶段贡献说明（当时 18 个测试；历史版本）</td>
 </tr>
 <tr>
 <td><a href="verification-report.html">docs/04_TripAgent_验证报告.md</a></td>
-<td>修改前后反例对比、18 个单测清单、浏览器验证方法与局限</td>
+<td>修改前后反例对比、单测清单、浏览器验证方法与局限</td>
 </tr>
 <tr>
 <td><a href="research-errata.html">docs/05_TripAgent_调研勘误与口径统一建议.md</a></td>
-<td>54.2% 标签误读、62.5% 表述误读、三份材料的人群/市场口径收束建议</td>
+<td>54.2% / 62.5% 调研表述误读、人群/市场口径建议</td>
 </tr>
 <tr>
-<td><a href="06_验证截图_生成后的系统核对.png">docs/06_验证截图_生成后的系统核对.png</a></td>
-<td>工作台：预算拆分 + 结构化核对项（含 <code>unverified</code>）</td>
-</tr>
-<tr>
-<td><a href="07_验证截图_修改预览与字段差异.png">docs/07_验证截图_修改预览与字段差异.png</a></td>
-<td>修订预览：真实检查项、字段差异与未核验提醒</td>
+<td><code>docs/demo-input.png</code> / <code>docs/demo-result.png</code></td>
+<td>一句话输入页、可视化结果页实拍</td>
 </tr>
 <tr>
 <td><a href="08_unittest原始输出.txt">docs/08_unittest原始输出.txt</a></td>
-<td>18 个单测原始输出</td>
+<td>18 个测试阶段原始输出（历史）</td>
 </tr>
 <tr>
 <td><a href="09_浏览器端到端验证记录.json">docs/09_浏览器端到端验证记录.json</a></td>
-<td>mock 模型下端到端 DOM/状态验证记录（已去除本地路径）</td>
+<td>浏览器 QA 记录（mock 模型，已去除本地路径）</td>
 </tr>
 </tbody>
 </table>
-<p>原始项目与课程材料归 <a href="https://github.com/Jolyndra/trip-agent">Jolyndra/trip-agent</a> 所有。本仓库的改动不修改原仓库、未 push 到原仓库，也没有改动任何原始调研 Word/PPT。</p></main></body></html>
+<p>原始项目与课程材料归 <a href="https://github.com/Jolyndra/trip-agent">Jolyndra/trip-agent</a> 所有。本仓库的改动不直接修改原仓库（通过 PR 提交）、也没有改动任何原始调研 Word/PPT。</p></main></body></html>
