@@ -1,0 +1,23 @@
+test_activity_crossing_midnight_is_rejected (test_copilot.CopilotValidationTests.test_activity_crossing_midnight_is_rejected) ... ok
+test_budget_cap_is_enforced (test_copilot.CopilotValidationTests.test_budget_cap_is_enforced) ... ok
+test_complete_plan_requires_meals_and_stay (test_copilot.CopilotValidationTests.test_complete_plan_requires_meals_and_stay) ... ok
+test_date_range_and_group_budget_reach_model (test_copilot.CopilotValidationTests.test_date_range_and_group_budget_reach_model) ... ok
+test_generate_returns_structured_checks_and_unverified_notice (test_copilot.CopilotValidationTests.test_generate_returns_structured_checks_and_unverified_notice) ... ok
+test_keep_cost_phrases (test_copilot.CopilotValidationTests.test_keep_cost_phrases) ... ok
+test_malformed_json_error_is_retried (test_copilot.CopilotValidationTests.test_malformed_json_error_is_retried) ... ok
+test_meal_overlaps_activity_is_rejected (test_copilot.CopilotValidationTests.test_meal_overlaps_activity_is_rejected) ... ok
+test_model_fatal_error_is_not_retried (test_copilot.CopilotValidationTests.test_model_fatal_error_is_not_retried) ... ok
+test_overlapping_meals_are_rejected (test_copilot.CopilotValidationTests.test_overlapping_meals_are_rejected) ... ok
+test_protected_day_in_natural_language (test_copilot.CopilotValidationTests.test_protected_day_in_natural_language) ... ok
+test_return_leg_in_wrong_day_is_rejected (test_copilot.CopilotValidationTests.test_return_leg_in_wrong_day_is_rejected) ... ok
+test_revise_reports_only_actually_changed_days_and_fields (test_copilot.CopilotValidationTests.test_revise_reports_only_actually_changed_days_and_fields) ... ok
+test_revise_retries_and_preserves_locked_day (test_copilot.CopilotValidationTests.test_revise_retries_and_preserves_locked_day) ... ok
+test_ten_day_complete_revise_payload_fits_body_limit (test_copilot.CopilotValidationTests.test_ten_day_complete_revise_payload_fits_body_limit) ... ok
+test_time_conflict_is_rejected (test_copilot.CopilotValidationTests.test_time_conflict_is_rejected) ... ok
+test_wrong_travel_leg_direction_is_retried_then_rejected (test_copilot.CopilotValidationTests.test_wrong_travel_leg_direction_is_retried_then_rejected) ... ok
+test_zero_total_cost_is_rejected (test_copilot.CopilotValidationTests.test_zero_total_cost_is_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 18 tests in 0.004s
+
+OK

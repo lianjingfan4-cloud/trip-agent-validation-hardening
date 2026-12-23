@@ -1,0 +1,181 @@
+<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Trip Agent 验证报告</title><style>
+:root{--navy:#163a5f;--blue:#1f5c99;--ink:#263848;--grey:#5b6b7c;--pale:#eaf3fb;--line:#c8d8e8}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:#f2f6fa;color:var(--ink);font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif;font-size:16px;line-height:1.75}
+main{max-width:1000px;margin:0 auto;padding:34px 36px 56px;background:#fff;box-shadow:0 8px 32px #163a5f12}
+h1{color:var(--navy);font-size:30px;line-height:1.35;border-bottom:2px solid var(--blue);padding-bottom:12px;margin:8px 0 18px}
+h2{color:var(--blue);font-size:22px;margin-top:32px;border-left:4px solid var(--blue);padding-left:10px}
+h3{color:var(--blue);font-size:18px}img{max-width:100%;border:1px solid var(--line);border-radius:7px;display:block;margin:14px auto}
+blockquote{margin:16px 0;padding:10px 16px;background:var(--pale);border-left:4px solid var(--blue);color:var(--navy);border-radius:4px}
+table{width:100%;border-collapse:collapse;margin:14px 0 22px;font-size:14px;display:block;overflow-x:auto}
+th{background:var(--navy);color:#fff;text-align:left;padding:9px 10px;border:1px solid #9bb5cd;white-space:nowrap}
+td{padding:8px 10px;border:1px solid var(--line);vertical-align:top}tr:nth-child(even) td{background:#f3f7fb}
+code{background:#eef3f8;color:#17517e;padding:2px 5px;border-radius:3px;font-family:Consolas,"SFMono-Regular",monospace;font-size:.9em}
+pre{background:#f2f6fa;border:1px solid #dce7f1;border-radius:7px;padding:14px 16px;overflow:auto;line-height:1.55}pre code{background:transparent;padding:0}
+a{color:var(--blue)}hr{border:0;border-top:1px solid #dae5ef;margin:26px 0}
+ul,ol{padding-left:24px}li{margin:5px 0}
+@media(max-width:680px){main{padding:22px 18px 40px}h1{font-size:24px}h2{font-size:20px}body{font-size:15px}}
+</style></head><body><main><h1>Trip Agent 补充贡献验证报告</h1>
+<ul>
+<li>验证日期：2026-12-23</li>
+<li>基线：<code>992bf10</code>（main，原仓库）</li>
+<li>贡献提交：<code>fd93cfc</code>（<code>contribution/validation-hardening</code>）</li>
+<li>环境：Windows / Python 3.x + Node v24.20.0 / Microsoft Edge 159（无头）</li>
+<li>说明：<strong>无真实 DeepSeek API Key</strong>；浏览器端到端验证通过临时 mock 注入 <code>server.deepseek</code>，实际验证的是服务端规则、重试分类与前端联动，不是模型生成质量评测。</li>
+</ul>
+<h2>1. 单元测试</h2>
+<p>执行：</p>
+<pre><code class="language-bash">cd '01-AI旅行助手/06.源代码/trip-agent'
+python -m unittest discover -s tests -v
+</code></pre>
+<p>结果：<strong>Ran 18 tests in 0.004s — OK</strong>（<code>08_unittest原始输出.txt</code>）。原 6 个用例全部保留通过；新增 12 个：</p>
+<ol>
+<li><code>test_meal_overlaps_activity_is_rejected</code>：活动 09:00–10:00 与 09:30 午餐冲突拒绝。</li>
+<li><code>test_overlapping_meals_are_rejected</code>：午餐与晚餐时间重叠拒绝。</li>
+<li><code>test_activity_crossing_midnight_is_rejected</code>：23:30 + 90 分钟跨午夜拒绝。</li>
+<li><code>test_zero_total_cost_is_rejected</code>：所有费用置 0 拒绝。</li>
+<li><code>test_wrong_travel_leg_direction_is_retried_then_rejected</code>：去程 北京→广州（实际 上海→成都）被拒，并重试一次。</li>
+<li><code>test_return_leg_in_wrong_day_is_rejected</code>：第 2 天出现去程拒绝。</li>
+<li><code>test_generate_returns_structured_checks_and_unverified_notice</code>：生成返回结构化核对项与 <code>unverified</code> 提示。</li>
+<li><code>test_malformed_json_error_is_retried</code>：首次 JSON 无法解析后重试成功。</li>
+<li><code>test_model_fatal_error_is_not_retried</code>：401/402/403 类错误不重试。</li>
+<li>扩展 <code>test_protected_day_in_natural_language</code>：覆盖“保持原样”“别动”“其他天不变”“其余天不变”。</li>
+<li><code>test_keep_cost_phrases</code>：覆盖“预算不变”“费用不增加”“花费不能增加”“总费用不变”。</li>
+<li><code>test_revise_reports_only_actually_changed_days_and_fields</code> 与 <code>test_ten_day_complete_revise_payload_fits_body_limit</code>：只报告实际改变日期/字段；10 天完整修订载荷大于 24,000 字节且不超过 <code>MAX_BODY=200,000</code>。</li>
+</ol>
+<h2>2. 评审反例 → 修改后结果</h2>
+<table>
+<thead>
+<tr>
+<th>反例 / 检查点</th>
+<th>修改前实测</th>
+<th>修改后实测 / 自动化断言</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>活动 12:00–13:30，午餐 12:00</td>
+<td><code>clean_day(complete=True)</code> 接受</td>
+<td>拒绝：<code>活动…与午餐时间冲突</code></td>
+</tr>
+<tr>
+<td>两餐时间重叠</td>
+<td>接受</td>
+<td>拒绝：<code>用餐时间冲突</code></td>
+</tr>
+<tr>
+<td>23:30 开始 90 分钟活动</td>
+<td>接受</td>
+<td>拒绝：<code>活动跨越午夜</code></td>
+</tr>
+<tr>
+<td>活动 09:00–10:00，午餐 09:30</td>
+<td>接受</td>
+<td>拒绝：<code>活动…与午餐时间冲突</code></td>
+</tr>
+<tr>
+<td>上海→成都计划，去程 <code>from=北京,to=广州</code></td>
+<td>mock <code>generate()</code> 接受</td>
+<td>拒绝：<code>去程起终点应为 上海→成都</code>；重试一次仍错则 <code>RuntimeError</code></td>
+</tr>
+<tr>
+<td>中间日安排去程 / 返程</td>
+<td>只检查首尾日“存在”对应 phase</td>
+<td>拒绝：<code>第 N 天不应安排去程/返程</code></td>
+</tr>
+<tr>
+<td>全部费用为 0</td>
+<td>接受，<code>estimated_cost=0, within_budget=true</code></td>
+<td>拒绝：<code>全部费用估算为 0，缺少可用的预算估算</code></td>
+</tr>
+<tr>
+<td>首次 DeepSeek 响应 JSON 无法解析</td>
+<td>只调用一次，直接报错</td>
+<td>mock 第一次 <code>ModelRetryable</code>，第二次成功；<code>call_count=2</code></td>
+</tr>
+<tr>
+<td>401/402/403 类错误</td>
+<td>直接报错</td>
+<td><code>ModelFatal</code> 不重试；<code>call_count=1</code></td>
+</tr>
+<tr>
+<td>“第一天保持原样，第二天晚点出发”</td>
+<td><code>protected_days_in == set()</code></td>
+<td><code>protected_days_in == {1}</code></td>
+</tr>
+<tr>
+<td>“第一天别动，第二天晚点出发”</td>
+<td><code>set()</code></td>
+<td><code>{1}</code></td>
+</tr>
+<tr>
+<td>“第二天晚点出发，其他天不变”</td>
+<td><code>set()</code>，targets 含所有引用日</td>
+<td><code>{1,3}</code>（第 2 天可改）</td>
+</tr>
+<tr>
+<td>“保留第一天，第二天晚点出发，其余天不变”</td>
+<td>只保护第 1 天</td>
+<td><code>{1,3}</code></td>
+</tr>
+<tr>
+<td>“预算不变” / “总费用不变”</td>
+<td><code>keep_cost</code> 不触发</td>
+<td><code>wants_keep_cost == True</code></td>
+</tr>
+<tr>
+<td>10 天完整修订请求字节数</td>
+<td>实测范围约 24.9–31.5 KB；超过旧 <code>MAX_BODY=24,000</code> 会 413</td>
+<td>新上限 <code>200,000</code>，测试载荷 &gt;24,000 且通过</td>
+</tr>
+<tr>
+<td>预览“✓ 检查通过”</td>
+<td>前端写死字符串</td>
+<td>浏览器实测显示服务端返回的 6 个核对项（5 passed + 1 unverified），旧写死文案为 <code>false</code></td>
+</tr>
+<tr>
+<td>修改预览</td>
+<td>展示整日全部条目，不改也算 changed</td>
+<td>只显示服务端 <code>changes</code> 中的字段（每日标题、景点与活动）</td>
+</tr>
+<tr>
+<td>天气/地图并发时提交修订</td>
+<td>全局 2 槽位被占，修订返回 503（本次 QA 复现）</td>
+<td>模型槽位 2 + 辅助槽位 4 隔离；同流程修订 200 成功</td>
+</tr>
+</tbody>
+</table>
+<h2>3. 浏览器端到端（mock DeepSeek）</h2>
+<p>方法：临时 mock 服务替换 <code>server.deepseek</code>（对生成按请求中 <code>共N天</code> 返回 N 天完整计划；对修订返回第二天 09:00→10:30 的单日更新），其余 HTTP 校验、校验器、前端页面、静态资源、天气都走真实服务。用 Edge remote debugging + CDP 自动操作并采集截图/DOM/状态。</p>
+<p>流程与结果：</p>
+<ol>
+<li>打开 <code>http://127.0.0.1:8770/</code>，填上海→成都、2 人、5000 元，提交 3 天行程。</li>
+<li>生成后主界面 <code>.trust-checks</code> 显示：结构与食宿交通完整、活动与用餐时间不重叠且不跨午夜、往返交通方向与日期正确、总费用未超预算（均 <code>check-pass</code>）；“实时票价、房价与开放时间核验”为 <code>check-warn</code>。</li>
+<li>输入“第一天保持原样，第二天晚点出发，费用不增加”，提交修订。</li>
+<li>预览出现：6 个核对徽章 + 费用不变徽章；检查项标题含“受保护：第 1 天；实际变更：第 2 天”；字段只显示“每日标题”“景点与活动”；旧/新文本正确（09:00 → 10:30）。</li>
+<li>点击“应用修改”：localStorage 第 2 天首项为 10:30，第 1 天仍为 09:00，存在 <code>previous</code>，对话 2 条，<code>checks</code> 已保存。</li>
+<li>点击“撤销”：第 2 天恢复 09:00。</li>
+<li><code>pageErrors=[]</code>；CDP 日志只有缺失的可选 <code>/ae.gif</code> 404 与扩展 <code>runtime.lastError</code>，无脚本异常。</li>
+</ol>
+<p>完整记录：<code>09_浏览器端到端验证记录.json</code>。两张截图：<code>06_验证截图_生成后的系统核对.png</code>、<code>07_验证截图_修改预览与字段差异.png</code>。截图中健康状态显示“DeepSeek AI 已连接”是因为 mock 设置了可读密钥文件路径，不代表实际调用过真实 DeepSeek API。</p>
+<h2>4. 代码与静态检查</h2>
+<ul>
+<li><code>python -m py_compile server.py</code>：通过。</li>
+<li><code>node --check</code>：<code>local-store.js</code>、<code>demo-trip.js</code>、<code>ai-integration.js</code>、<code>route-map.js</code> 均通过。</li>
+<li><code>git diff --check</code>：无空白错误。</li>
+<li>补丁：<code>git am</code> 可应用；zip 由 <code>git archive HEAD</code> 生成，不含 <code>.git</code>，无密钥、缓存、日志。</li>
+</ul>
+<h2>5. 未验证 / 不应声称</h2>
+<ul>
+<li>未设置 <code>TRIP_AGENT_KEY_FILE</code>，没有真实 DeepSeek 网络调用；真实模型的首次 JSON 成功率、生成耗时、约束修复率、并发限额与成本均未知。</li>
+<li>未验证真实 OSRM/Open-Meteo 在评测窗口内的每次可用性；此前本机探测显示天气接口返回多日预报、OSRM foot 返回 200。</li>
+<li>实时票价、房价、库存、开放时间没有接入；<code>unverified</code> 是诚实标注，不是完成验证。</li>
+<li>手动编辑活动仍未走服务端校验（仅清空旧 checks 并提示），属于剩余可改进项。</li>
+<li>浏览器 QA 使用 mock，不能替代 PPT 第 20 页要求的真实用户实验（首轮可用率 ≥60%、人工核验耗时下降 ≥30%、真实采用 ≥40% 等）。</li>
+</ul>
+<h2>6. 复现命令</h2>
+<pre><code class="language-bash">cd '01-AI旅行助手/06.源代码/trip-agent'
+python -m unittest discover -s tests -v
+node --check web/ai-integration.js
+</code></pre>
+<p>完整浏览器 QA 需要替换模型或提供可用密钥；本次未将临时 mock 注入仓库，保持正式源码只走真实 DeepSeek 接口与明确错误处理。</p></main></body></html>

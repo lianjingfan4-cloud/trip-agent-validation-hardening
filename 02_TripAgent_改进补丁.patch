@@ -1,0 +1,998 @@
+From fd93cfc394eaaa103ee79a5af9261105351eec61 Mon Sep 17 00:00:00 2001
+From: Course Project Contributor <contributor@local>
+Date: Wed, 23 Dec 2026 10:44:28 +0800
+Subject: [PATCH] Harden itinerary validation and revision previews
+
+---
+ ...00\346\261\202\345\210\206\346\236\220.md" |   8 +-
+ ...13\344\270\216\351\252\214\346\224\266.md" |  15 +-
+ ...60\346\215\256\345\255\227\345\205\270.md" |   3 +-
+ .../trip-agent/README.md"                     |  16 ++
+ .../trip-agent/server.py"                     | 255 ++++++++++++++----
+ .../trip-agent/tests/test_copilot.py"         | 149 ++++++++++
+ .../trip-agent/web/ai-integration.js"         |  62 ++++-
+ .../trip-agent/web/copilot.css"               |  19 +-
+ .../trip-agent/web/index.html"                |   4 +-
+ .../trip-agent/web/local-store.js"            |   2 +-
+ ...50\347\275\262\350\257\264\346\230\216.md" |  12 +
+ README.md                                     |  13 +-
+ 12 files changed, 486 insertions(+), 72 deletions(-)
+
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/01.\351\234\200\346\261\202\350\260\203\347\240\224/\351\234\200\346\261\202\345\210\206\346\236\220.md" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/01.\351\234\200\346\261\202\350\260\203\347\240\224/\351\234\200\346\261\202\345\210\206\346\236\220.md"
+index d3bc5f5..b31bfbb 100644
+--- "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/01.\351\234\200\346\261\202\350\260\203\347\240\224/\351\234\200\346\261\202\345\210\206\346\236\220.md"
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/01.\351\234\200\346\261\202\350\260\203\347\240\224/\351\234\200\346\261\202\345\210\206\346\236\220.md"
+@@ -17,8 +17,8 @@
+ 
+ ## 功能范围
+ 
+-1. **行程生成**：DeepSeek 返回结构化 JSON，包含景点、每日餐饮、过夜住宿、去返程及市内交通；服务端校验日期、活动时间、食宿交通完整性、费用和预算。
+-2. **Copilot 调整**：用户用自然语言提出修改，可锁定日期、要求费用不增加；AI 返回修改建议，用户审阅后应用或放弃。
++1. **行程生成**：DeepSeek 返回结构化 JSON，包含景点、每日餐饮、过夜住宿、去返程及市内交通；服务端校验日期与天数、活动–活动/活动–用餐（每餐按 60 分钟预留）/用餐–用餐重叠、活动不跨午夜、去返程起终点与所在日期、每日食宿与往返完整性、非零费用估算及全程预算，并返回结构化检查结果（未实时核验项显式标为 `unverified`）。
++2. **Copilot 调整**：用户用自然语言提出修改，可锁定日期、要求费用不增加；AI 返回修改建议，服务端只接受允许日期内的实际改动，返回变更日期与字段级 `changes`，前端只展示变化字段并逐项显示真实检查结果；用户确认后应用，可撤销或放弃。
+ 3. **行程工作台**：按天查看、手动编辑、撤销上次修改、浏览器本地保存与 Markdown/JSON 导出。
+ 4. **路线地图**：按需定位地点并展示步行道路参考线；地点坐标由 AI 估算，路线仅供规划参考。
+ 5. **天气预报**：通过 Open-Meteo 获取目的地每日天气；超出未来 16 天预报范围时明确显示暂无预报。
+@@ -39,6 +39,8 @@
+ | --- | --- |
+ | 模型输出结构错误或超预算 | 服务端校验并最多重试一次，失败时显示原因 |
+ | 修改了应保留的日期 | 服务端合并目标日期，并拒绝修改锁定日期 |
+-| 时间安排冲突 | 根据开始时间与活动时长检查重叠 |
++| 时间安排冲突 | 根据开始时间与活动时长检查活动间、活动与用餐间、用餐间重叠，并拒绝跨午夜；进食按 60 分钟预留 |
++| 往返方向或日期写错 | 校验去程 from/to 等于出发地/目的地且只在第一天，返程反之且只在最后一天 |
++| 全部费用为 0 或响应不可解析 | 拒绝非正总费用；JSON 解析失败、截断、429/5xx 与网络超时在总时限内重试一次，401/402/403 不重试 |
+ | 地点坐标不准确 | 在地图中显著标注“AI 估算”，提供单地点地图搜索入口 |
+ | 浏览器数据丢失 | 支持导出 Markdown/JSON，提示本地存储边界 |
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/02.\351\234\200\346\261\202\345\273\272\346\250\241/\347\224\250\344\276\213\344\270\216\351\252\214\346\224\266.md" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/02.\351\234\200\346\261\202\345\273\272\346\250\241/\347\224\250\344\276\213\344\270\216\351\252\214\346\224\266.md"
+index 1c09826..2b44854 100644
+--- "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/02.\351\234\200\346\261\202\345\273\272\346\250\241/\347\224\250\344\276\213\344\270\216\351\252\214\346\224\266.md"
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/02.\351\234\200\346\261\202\345\273\272\346\250\241/\347\224\250\344\276\213\344\270\216\351\252\214\346\224\266.md"
+@@ -4,13 +4,24 @@
+ 
+ 用户填写出发城市、目的地、起止日期、人数、全员总预算、多选偏好与自定义要求后提交。系统调用 DeepSeek，校验返回数据并显示逐日景点、餐饮、住宿、去返程及市内交通与费用构成。失败时保留输入并显示错误；不自动用示例替代真实 AI 结果。
+ 
+-**验收**：输入“上海出发、成都、未来连续 3 天、2 人、5000 元、美食和 Citywalk”后，返回恰好 3 天；每日 1–6 个活动且时间不重叠，每天有餐饮，前两晚有住宿，首尾日有去返程，全员总估算不超过 5000 元。
++**验收**：输入“上海出发、成都、未来连续 3 天、2 人、5000 元、美食和 Citywalk”后，返回恰好 3 天；每日 1–6 个活动且活动之间、活动与用餐之间、用餐之间均不重叠（每餐按 60 分钟预留），活动不跨午夜；每天有餐饮，前两晚有住宿，首尾日去返程起终点与日期正确；全员总估算为正且不超过 5000 元。响应 `checks.items` 逐项列出已通过项，并把实时票价/房价/开放时间标为 `unverified`。
+ 
+ ## UC-02 Copilot 局部调整
+ 
+ 用户选择需保护的日期、费用约束，输入自然语言。系统生成修改提案，列出原计划和 AI 建议。用户可应用或放弃；应用后才写入本地存储。
+ 
+-**验收**：输入“保留第一天，第二天晚点出发”，第一天逐字段不变，修改提案仅涉及第二天；放弃后原行程不变；应用后可撤销。
++**验收**：输入“保留第一天，第二天晚点出发”“第一天保持原样，第二天晚点出发”或勾选第 1 天后输入“第二天晚点出发，其他天不变”，第一天逐字段不变，修改提案仅涉及第二天（`changed_days=[2]`）；预览只展示实际变化字段并显示服务端返回的检查项。输入“预算不变”或勾选费用约束时，调整后估算不得高于调整前且不得超过总预算。放弃后原行程不变；应用后可撤销。
++
++## UC-02A 拒绝不可信的约束结果
++
++构造以下响应并检查服务端均不保存、不渲染为成功：
++
++- 活动与午餐时间重叠、两餐重叠或活动跨午夜；
++- 上海→成都的行程去程写成“北京→广州”，或中间日出现去程/返程；
++- 全部费用估算为 0，或总费用超预算；
++- 修改受保护日期、修改指令未点名的日期，或更新内容与原计划完全相同。
++
++首次失败应把具体校验原因反馈给模型重试一次；第二次仍失败时返回中文错误，页面保留原行程与输入。
+ 
+ ## UC-03 管理与导出
+ 
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/05.\346\225\260\346\215\256\350\256\276\350\256\241/\346\225\260\346\215\256\345\255\227\345\205\270.md" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/05.\346\225\260\346\215\256\350\256\276\350\256\241/\346\225\260\346\215\256\345\255\227\345\205\270.md"
+index ff410cc..110950f 100644
+--- "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/05.\346\225\260\346\215\256\350\256\276\350\256\241/\346\225\260\346\215\256\345\255\227\345\205\270.md"
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/05.\346\225\260\346\215\256\350\256\276\350\256\241/\346\225\260\346\215\256\345\255\227\345\205\270.md"
+@@ -16,6 +16,7 @@
+ | `Trip.keep_cost` | 布尔值 | 全程费用估算不得增加 |
+ | `Trip.complete_plan` | 布尔值 | 新版完整行程结构标记 |
+ | `Trip.conversation` | 消息数组 | 最近六轮用户要求与建议摘要 |
++| `Trip.checks` | 对象，可空 | 最近一次服务器校验结果：`estimated_cost`、`budget`、`within_budget`、`cost_not_increased`、`protected_days` 等旧字段，以及 `items[]`（`id`、`label`、`status: passed/unverified`、`detail`）。手动编辑活动时清空，需重新核对；不参与导出。 |
+ | `Day.day` | 整数 | 从 1 连续编号 |
+ | `Day.transport_cost` | 非负整数 | 全员当日市内交通估算 |
+ | `Day.transport_plan` | 字符串 | 当日市内交通方式与建议 |
+@@ -27,4 +28,4 @@
+ | `Activity.place` | 字符串 | 地点名称 |
+ | `Activity.cost` | 非负整数 | 全员活动费用估算 |
+ 
+-浏览器使用 `localStorage` 的 `trip-agent-v1` 键保存最多 30 个行程。`previous` 保存一次撤销快照。地图结果以 `route_cache` 缓存并按活动地点签名失效。导出的 JSON 不包含撤销快照。全程费用由活动、餐饮、住宿、市内及去返程交通相加，所有金额仅为规划估算。
++浏览器使用 `localStorage` 的 `trip-agent-v1` 键保存最多 30 个行程。`previous` 保存一次撤销快照。地图结果以 `route_cache` 缓存并按活动地点签名失效。导出的 JSON 不包含撤销快照。全程费用由活动、餐饮、住宿、市内及去返程交通相加，所有金额仅为规划估算。服务端 `revise` 响应的 `changes` 为瞬时字段级差异（`day` + `fields[].field/label`），不写入存储；前端此前写死的“检查通过”已改为读取 `checks.items`。
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/README.md" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/README.md"
+index 7b28936..8b4b4e9 100644
+--- "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/README.md"
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/README.md"
+@@ -4,6 +4,14 @@
+ 
+ 功能：出发城市、日期范围与人数输入、偏好多选标签、自定义要求、DeepSeek 生成景点/餐饮/住宿/交通完整行程、全程预算校验、按指定日期对话调整、Open-Meteo 每日天气、本地保存、每日路线地图、手动编辑、撤销、导出 Markdown/JSON。成都示例无需密钥即可打开，使用本地规则做简单调整；旧行程可继续查看，但不会自动补出食宿交通建议。
+ 
++本分支强化了服务端核对与修订预览：
++
++- 时间校验覆盖活动–活动、活动–用餐、用餐–用餐重叠（每餐预留 60 分钟）和活动/用餐跨午夜；往返交通校验 `from`/`to` 必须等于出发地/目的地，去程只在首日、返程只在末日；全部费用估算为 0 会被拒绝。活动顺序、餐食数量和住宿/往返完整性继续校验。
++- `generate` 与 `revise` 返回 `checks.items`（`status` 为 `passed` 或 `unverified`）；`price_verification` 固定为 `unverified`，明确未实时核验价格与开放时间。修订响应还包含实际变更日 `changed_days`、逐日变更字段 `changes`。
++- 修订指令可识别“第一天保持原样/别动/其他天不变”等保护表达，以及“预算不变/花费不能增加/总费用不变”等费用不增加表达；已勾选的 `protected_days` 始终是硬约束。修改预览只列实际变化字段，应用后才能保存，可撤销。
++- DeepSeek 调用默认 `thinking` 关闭（`TRIP_AGENT_THINKING=disabled`，可设 `enabled`）；`max_tokens=32000`；单次超时 45 秒、总时限 90 秒（`TRIP_AGENT_MODEL_TIMEOUT`、`TRIP_AGENT_MODEL_BUDGET` 可调）。JSON 解析失败、空输出、响应截断、429/5xx 和网络超时会重试一次；401/402/403 不重试。请求体上限 200 KB。
++- 服务端按 `X-Trip-Client`（缺省回退到 IP）对生成、修订、地图、天气分别限流；前端请求超时 120 秒。手动编辑活动会清空该行程的 `checks`，因为手动改动不经过服务端校验；编辑后请重新核对时间与预算。
++
+ 从仓库根目录启动无需密钥的完整示例：
+ 
+ ```bash
+@@ -13,3 +21,11 @@
+ 点击页面上的「无需密钥，打开完整示例行程」即可查看完整食宿交通和预算。若需调用 DeepSeek，先在仓库外保存密钥文件，然后使用 `TRIP_AGENT_KEY_FILE=/absolute/path/to/deepseek.key` 前缀启动同一脚本。`GET /api/health` 的 `ready` 字段用于确认密钥文件已配置。
+ 
+ 默认只监听 `127.0.0.1:8765`，通过 SSH 转发访问。地图在访客点击后使用 DeepSeek 估算地点坐标、OSRM 查步行道路并显示 OpenStreetMap 底图；具体路线和地点位置必须在出行前核对。天气由 Open-Meteo 提供，未来最多 16 天。未接入高德导航、实时开放时间、景点票价、酒店房源或车票价格 API；食宿交通金额均为全员规划估算。
++
++## 测试
++
++```bash
++python3 -m unittest discover -s tests -v
++```
++
++18 个用例覆盖新增的时间/跨午夜/往返方向/零费用校验、结构化检查、重试策略、中文保护与费用约束、实际变更字段和 10 天修订请求体上限。并非真实模型质量评测。
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/server.py" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/server.py"
+index a1ba63a..02e72a2 100644
+--- "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/server.py"
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/server.py"
+@@ -20,17 +20,32 @@ WEB = Path(__file__).with_name("web")
+ KEY_FILE = os.environ.get("TRIP_AGENT_KEY_FILE", "")
+ MODEL = os.environ.get("TRIP_AGENT_MODEL", "deepseek-flash")
+ API_URL = "https://api.deepseek.com/chat/completions"
+-MAX_BODY = 24_000
+-MAX_OUTPUT = 12_000
++MAX_BODY = 200_000
++MAX_OUTPUT = 32_000
++MODEL_TIMEOUT = float(os.environ.get("TRIP_AGENT_MODEL_TIMEOUT", "45"))
++MODEL_BUDGET = float(os.environ.get("TRIP_AGENT_MODEL_BUDGET", "90"))
++MODEL_THINKING = os.environ.get("TRIP_AGENT_THINKING", "disabled").strip().lower()
++if MODEL_THINKING not in ("enabled", "disabled"):
++    MODEL_THINKING = "disabled"
++MEAL_MINUTES = 60
+ RATE_WINDOW = 60
+-RATE_LIMIT = 8
+-_calls: dict[str, list[float]] = {}
++RATE_LIMITS = {"generate": 8, "revise": 12, "map": 30, "weather": 30}
++_calls: dict[tuple[str, str], list[float]] = {}
+ _lock = threading.Lock()
+-_slots = threading.BoundedSemaphore(2)
++_model_slots = threading.BoundedSemaphore(2)
++_aux_slots = threading.BoundedSemaphore(4)
+ _map_cache: dict[str, dict] = {}
+ _weather_cache: dict[str, tuple[float, dict]] = {}
+ 
+ 
++class ModelRetryable(RuntimeError):
++    """A model call or its JSON output failed in a way worth retrying."""
++
++
++class ModelFatal(RuntimeError):
++    """A model configuration or authorization error; retrying will not help."""
++
++
+ def coordinate(value: object, minimum: float, maximum: float) -> float:
+     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not minimum <= value <= maximum:
+         raise ValueError("地点坐标不正确")
+@@ -61,6 +76,10 @@ def integer(value: object, minimum: int, maximum: int, name: str) -> int:
+     return value
+ 
+ 
++def clock_minutes(value: str) -> int:
++    return int(value[:2]) * 60 + int(value[3:])
++
++
+ def trip_dates(start_raw: object, end_raw: object, allow_past: bool = False) -> tuple[str, str, int]:
+     start_text = text(start_raw, 10, "出发日期")
+     end_text = text(end_raw, 10, "结束日期")
+@@ -109,6 +128,9 @@ def clean_day(raw: object, expected: int, complete: bool = False, overnight: boo
+         end = int(later["time"][:2]) * 60 + int(later["time"][3:])
+         if start + earlier["duration_minutes"] > end:
+             raise ValueError(f"第 {day} 天活动时间冲突：{earlier['place']} 与 {later['place']}")
++    for activity in cleaned:
++        if clock_minutes(activity["time"]) + activity["duration_minutes"] > 24 * 60:
++            raise ValueError(f"第 {day} 天活动跨越午夜：{activity['place']}")
+     if len({a["place"] for a in cleaned}) != len(cleaned):
+         raise ValueError(f"第 {day} 天有重复地点")
+     meals = raw.get("meals", [] if not complete else None)
+@@ -128,6 +150,20 @@ def clean_day(raw: object, expected: int, complete: bool = False, overnight: boo
+             "cost": integer(meal.get("cost"), 0, 20_000, "餐饮费用")})
+     if len({m["meal_type"] for m in clean_meals}) != len(clean_meals):
+         raise ValueError(f"第 {day} 天有重复餐别")
++    for meal in clean_meals:
++        if clock_minutes(meal["time"]) + MEAL_MINUTES > 24 * 60:
++            raise ValueError(f"第 {day} 天用餐时间过晚，跨越午夜：{meal['meal_type']}")
++    ordered_meals = sorted(clean_meals, key=lambda m: clock_minutes(m["time"]))
++    for earlier, later in zip(ordered_meals, ordered_meals[1:]):
++        if clock_minutes(earlier["time"]) + MEAL_MINUTES > clock_minutes(later["time"]):
++            raise ValueError(f"第 {day} 天用餐时间冲突：{earlier['meal_type']} 与 {later['meal_type']}")
++    for activity in cleaned:
++        activity_start = clock_minutes(activity["time"])
++        activity_end = activity_start + activity["duration_minutes"]
++        for meal in clean_meals:
++            meal_start = clock_minutes(meal["time"])
++            if activity_start < meal_start + MEAL_MINUTES and meal_start < activity_end:
++                raise ValueError(f"第 {day} 天活动「{activity['place']}」与{meal['meal_type']}时间冲突")
+     lodging = raw.get("lodging")
+     if lodging is not None:
+         if not isinstance(lodging, dict):
+@@ -168,6 +204,8 @@ def estimated_cost(days: list[dict]) -> int:
+ 
+ def check_budget(days: list[dict], budget: int, maximum: int | None = None) -> dict:
+     total = estimated_cost(days)
++    if total <= 0:
++        raise ValueError("全部费用估算为 0，缺少可用的预算估算")
+     if total > budget:
+         raise ValueError(f"行程总估算 {total} 元超过预算 {budget} 元")
+     if maximum is not None and total > maximum:
+@@ -176,48 +214,116 @@ def check_budget(days: list[dict], budget: int, maximum: int | None = None) -> d
+             "cost_not_increased": maximum is None or total <= maximum}
+ 
+ 
++def check_travel_legs(days: list[dict], origin: str, destination: str, duration: int) -> None:
++    """Validate cross-city leg direction, phase placement and required first/last legs."""
++    if origin != destination:
++        if not any(leg["phase"] == "去程" for leg in days[0]["travel_legs"]):
++            raise ValueError("缺少去程交通安排")
++        if not any(leg["phase"] == "返程" for leg in days[-1]["travel_legs"]):
++            raise ValueError("缺少返程交通安排")
++    for n, day in enumerate(days, 1):
++        for leg in day["travel_legs"]:
++            if leg["phase"] == "去程":
++                if n != 1:
++                    raise ValueError(f"第 {n} 天不应安排去程")
++                if leg["from"] != origin or leg["to"] != destination:
++                    raise ValueError(f"去程起终点应为 {origin}→{destination}，不能是 {leg['from']}→{leg['to']}")
++            elif leg["phase"] == "返程":
++                if n != duration:
++                    raise ValueError(f"第 {n} 天不应安排返程")
++                if leg["from"] != destination or leg["to"] != origin:
++                    raise ValueError(f"返程起终点应为 {destination}→{origin}，不能是 {leg['from']}→{leg['to']}")
++            else:
++                raise ValueError(f"第 {n} 天交通阶段应为去程或返程")
++
++
++def build_check_items(days: list[dict], budget: int, estimated: int, *, origin: str, destination: str,
++                      duration: int, complete_plan: bool = True, protected: set[int] | None = None,
++                      changed_days: list[int] | None = None, keep_cost: bool = False,
++                      previous_cost: int | None = None) -> list[dict]:
++    """Human-readable, structured validation results shown before a revision is applied."""
++    items: list[dict] = []
++    if protected is not None:
++        items.append({"id": "scope", "label": "仅修改允许日期，受保护日期不变", "status": "passed",
++            "detail": f"受保护：{'、'.join(f'第 {n} 天' for n in sorted(protected)) or '无'}；"
++                      f"实际变更：{'、'.join(f'第 {n} 天' for n in changed_days or []) or '无'}"})
++    if complete_plan:
++        items.extend([
++            {"id": "structure", "label": "天数与每日食宿、往返交通齐全", "status": "passed",
++             "detail": f"共 {duration} 天；每日 1–3 餐、每晚住宿（返程日除外）、首尾日去返程齐全"},
++            {"id": "timeline", "label": "活动与用餐时间不重叠且不跨午夜", "status": "passed",
++             "detail": f"按活动开始时间 + 时长检查；用餐按 {MEAL_MINUTES} 分钟预留检查"},
++            {"id": "travel_legs", "label": "往返交通方向与日期正确", "status": "passed",
++             "detail": f"去程 {origin}→{destination} 在第 1 天；返程 {destination}→{origin} 在第 {duration} 天"},
++        ])
++    budget_detail = f"估算 ¥{estimated} ≤ 预算 ¥{budget}"
++    if keep_cost and previous_cost is not None:
++        budget_detail += f"；且不高于调整前 ¥{previous_cost}"
++    items.append({"id": "budget", "label": "总费用估算不超过全程预算" + ("且未增加" if keep_cost else ""),
++                  "status": "passed", "detail": budget_detail})
++    items.append({"id": "price_verification", "label": "实时票价、房价与开放时间核验", "status": "unverified",
++                  "detail": "未接入实时票务/酒店/开放时间接口；所有金额和开放信息为规划估算，出行前请自行核对。"})
++    return items
++
++
++def changed_fields(old_day: dict, new_day: dict) -> list[dict]:
++    labels = {"title": "每日标题", "transport_cost": "市内交通费用", "transport_plan": "市内交通安排",
++              "activities": "景点与活动", "meals": "餐饮", "lodging": "住宿", "travel_legs": "往返交通"}
++    return [{"field": field, "label": label} for field, label in labels.items()
++            if old_day.get(field) != new_day.get(field)]
++
++
+ SYSTEM = """你是中文旅行行程规划助手。只输出一个有效 JSON 对象，不要 Markdown。
+ 行程是供规划参考的建议，绝不声称已查询实时票价、房价、车次、开放时间或道路状况。不要编造酒店房源、车次号或航班号；住宿建议可以写区域或常见酒店类型。
+ 所有 cost 都是人民币全体旅客合计粗略估算，必须包含景点活动、每日餐饮、住宿、市内交通和往返交通，且不能重复计算。
+ 活动 cost 只含门票或体验，不含餐饮；meals 中单列用餐。住宿安排在每个过夜日，返程日 lodging 为 null。travel_legs 用于跨城去程和返程，若出发地与目的地相同可为空。
+-每天安排 1–4 项活动和 1–3 餐，地点尽量真实且相近，活动时间不得重叠。"""
++每天安排 1–4 项活动和 1–3 餐，地点尽量真实且相近。活动之间、活动与用餐之间不得重叠（每餐按 60 分钟预留），活动不得跨越午夜。
++去程和返程的 from/to 必须与用户给定的出发地、目的地一致，且分别只安排在第 1 天和最后一天。"""
+ 
+ 
+-def deepseek(messages: list[dict]) -> dict:
++def deepseek(messages: list[dict], timeout: float | None = None) -> dict:
+     payload = json.dumps({
+         "model": MODEL,
+         "messages": messages,
+         "response_format": {"type": "json_object"},
+         "max_tokens": MAX_OUTPUT,
+         "stream": False,
++        "thinking": {"type": MODEL_THINKING},
+     }, ensure_ascii=False).encode("utf-8")
+     request = urllib.request.Request(API_URL, data=payload, headers={
+         "Authorization": f"Bearer {key()}",
+         "Content-Type": "application/json",
+     })
+     try:
+-        with urllib.request.urlopen(request, timeout=90) as response:
++        with urllib.request.urlopen(request, timeout=timeout or MODEL_TIMEOUT) as response:
+             answer = json.load(response)
+     except urllib.error.HTTPError as error:
+         if error.code in (401, 402, 403):
+-            raise RuntimeError("DeepSeek 密钥或账户不可用") from error
++            raise ModelFatal("DeepSeek 密钥或账户不可用") from error
+         if error.code == 429:
+-            raise RuntimeError("DeepSeek 请求过于频繁，请稍后重试") from error
+-        raise RuntimeError(f"DeepSeek 返回 HTTP {error.code}") from error
+-    except (urllib.error.URLError, TimeoutError) as error:
+-        raise RuntimeError("连接 DeepSeek 超时或失败") from error
++            raise ModelRetryable("DeepSeek 请求过于频繁，请稍后重试") from error
++        if error.code >= 500 or error.code == 408:
++            raise ModelRetryable(f"DeepSeek 返回 HTTP {error.code}，请稍后重试") from error
++        raise ModelFatal(f"DeepSeek 返回 HTTP {error.code}") from error
++    except (urllib.error.URLError, TimeoutError, OSError) as error:
++        raise ModelRetryable("连接 DeepSeek 超时或失败，请重试") from error
++    usage = answer.get("usage") or {}
++    if usage:
++        print(f"DeepSeek usage prompt={usage.get('prompt_tokens')} completion={usage.get('completion_tokens')}", flush=True)
+     choices = answer.get("choices") or []
+-    if not choices or choices[0].get("finish_reason") == "length":
+-        raise RuntimeError("DeepSeek 响应不完整，请重试")
++    if not choices:
++        raise ModelRetryable("DeepSeek 响应不完整，请重试")
++    if choices[0].get("finish_reason") == "length":
++        raise ModelRetryable("DeepSeek 响应被截断，请重试")
+     content = (choices[0].get("message") or {}).get("content") or ""
+     if not content.strip():
+-        raise RuntimeError("DeepSeek 返回了空内容，请重试")
++        raise ModelRetryable("DeepSeek 返回了空内容，请重试")
+     try:
+         result = json.loads(content)
+     except json.JSONDecodeError as error:
+-        raise RuntimeError("DeepSeek 返回的 JSON 无法解析，请重试") from error
++        raise ModelRetryable("DeepSeek 返回的 JSON 无法解析，请重试") from error
+     if not isinstance(result, dict):
+-        raise RuntimeError("DeepSeek 返回格式不正确")
++        raise ModelRetryable("DeepSeek 返回格式不正确，请重试")
+     return result
+ 
+ 
+@@ -244,27 +350,39 @@ def generate(data: dict) -> dict:
+               f"days 必须恰好有 {duration} 项，day 从 1 连续编号。第1天安排去程，最后1天安排返程；"
+               "如果出发城市与目的地相同，往返交通可为空。除最后一天外，每天必须有 lodging；最后一天 lodging 必须为 null。"
+               f"所有 cost 和 transport_cost 均为 {party_size} 人合计，且费用总和不得超过 {budget} 元。"
++              "活动与用餐时间不得重叠（每餐至少预留 60 分钟）；活动不得跨越午夜。"
++              f"去程 travel_legs 的 from 必须是「{origin}」、to 必须是「{destination}」，只放在第 1 天；"
++              f"返程 from 必须是「{destination}」、to 必须是「{origin}」，只放在最后一天。"
+               "不要提供未经核实的具体酒店房价、车票价或车次，把金额写成规划估算。")
+     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]
++    deadline = time.monotonic() + MODEL_BUDGET
+     for attempt in range(2):
+-        result = deepseek(messages)
++        remaining = deadline - time.monotonic()
++        if remaining < 2:
++            raise RuntimeError("DeepSeek 生成超时，请稍后重试")
+         try:
++            result = deepseek(messages, timeout=max(2.0, min(MODEL_TIMEOUT, remaining)))
+             raw_days = result.get("days")
+             if not isinstance(raw_days, list) or len(raw_days) != duration:
+                 raise ValueError("返回的日期数量与请求不符")
+             days = [clean_day(raw, n, complete=True, overnight=n < duration) for n, raw in enumerate(raw_days, 1)]
+-            if origin != destination:
+-                if not any(leg["phase"] == "去程" for leg in days[0]["travel_legs"]):
+-                    raise ValueError("缺少去程交通安排")
+-                if not any(leg["phase"] == "返程" for leg in days[-1]["travel_legs"]):
+-                    raise ValueError("缺少返程交通安排")
++            check_travel_legs(days, origin, destination, duration)
+             checks = check_budget(days, budget)
++            checks["items"] = build_check_items(days, budget, checks["estimated_cost"], origin=origin,
++                destination=destination, duration=duration, complete_plan=True)
+             summary = text(result.get("summary", "已根据偏好生成行程"), 160, "规划说明")
+             return {"days": days, "summary": summary, "checks": checks, "model": MODEL}
++        except ModelFatal:
++            raise
++        except ModelRetryable as error:
++            if attempt:
++                raise
++            messages.append({"role": "user", "content": "上一次响应未成功解析或连接中断。请重新输出完整、有效的 JSON，包含 days 与 summary。"})
+         except ValueError as error:
+             if attempt:
+                 raise RuntimeError(f"AI 行程未通过约束检查：{error}") from error
+-            messages.append({"role": "user", "content": f"上一次 JSON 未通过校验：{error}。请重新输出完整 JSON，补齐每日餐饮、过夜住宿、往返交通并修正预算。"})
++            messages.append({"role": "user", "content": f"上一次 JSON 未通过校验：{error}。请重新输出完整 JSON，补齐每日餐饮、过夜住宿、往返交通、检查时间与往返方向并修正预算。"})
++    raise RuntimeError("DeepSeek 生成失败，请稍后重试")
+ 
+ 
+ def referenced_days(instruction: str, duration: int, start_date: str | None = None) -> set[int]:
+@@ -281,12 +399,28 @@ def referenced_days(instruction: str, duration: int, start_date: str | None = No
+ 
+ def protected_days_in(instruction: str, duration: int, start_date: str | None = None) -> set[int]:
+     protected = set()
++    protection = re.compile(r"保留|保持原样|保持不变|不要改|不要动|别改|别动|不修改|不变|原样")
++    whole_instruction_days = referenced_days(instruction, duration, start_date)
+     for clause in re.split(r"[，,。；;]", instruction):
+-        if re.search(r"保留|保持不变|不要改|别改|不修改|不变", clause):
+-            protected.update(referenced_days(clause, duration, start_date))
++        if not protection.search(clause):
++            continue
++        mentioned = referenced_days(clause, duration, start_date)
++        if mentioned:
++            protected.update(mentioned)
++        elif re.search(r"其他|其余|别的|剩余", clause):
++            protected.update(set(range(1, duration + 1)) - whole_instruction_days)
+     return protected
+ 
+ 
++KEEP_COST_PATTERN = re.compile(
++    r"(?:花费|费用|成本|预算|总价|总费用)(?:不能|不要|不再|别|不)(?:增加|提高|上涨|变多|涨)"
++    r"|(?:花费|费用|成本|预算|总价|总费用)不变|保持(?:预算|费用|总价)不变")
++
++
++def wants_keep_cost(instruction: str) -> bool:
++    return bool(KEEP_COST_PATTERN.search(instruction))
++
++
+ def revise(data: dict) -> dict:
+     trip = data.get("trip")
+     if not isinstance(trip, dict):
+@@ -324,7 +458,7 @@ def revise(data: dict) -> dict:
+     keep_cost = data.get("keep_cost", False)
+     if not isinstance(keep_cost, bool):
+         raise ValueError("费用约束格式不正确")
+-    keep_cost = keep_cost or bool(re.search(r"花费不增加|费用不增加|成本不增加|花费不能增加|费用不能增加|预算不增加|预算不能增加", instruction))
++    keep_cost = keep_cost or wants_keep_cost(instruction)
+     before_total = estimated_cost(days)
+     instruction_context = f"只修改第 {','.join(map(str, sorted(targets)))} 天。" if targets else "可根据要求修改相关日期。"
+     instruction_context += f"第 {','.join(map(str, sorted(protected)))} 天必须保持完全不变。" if protected else ""
+@@ -334,6 +468,7 @@ def revise(data: dict) -> dict:
+               "请根据用户要求只返回需要改变的日期，未改变的日期不要放进 updates。"
+               "请尽量保持原地点、预算和其余日期不变，遵守用户明确的保留条件。"
+               f"所有费用均是 {party_size} 人合计估算，必须包含景点活动、餐饮、住宿、市内及往返交通；不得声称是实时价格。"
++              "每日活动与用餐时间不得重叠（每餐按 60 分钟预留），活动不得跨午夜；去程与返程的 from/to 必须与出发地、目的地一致。"
+               "每个 updates 项必须包含该日期完整的 activities、meals、lodging、transport_cost、transport_plan、travel_legs，保留未要求变更的细节。"
+               "只输出 JSON："
+               '{"updates":[{"day":2,"title":"...","transport_cost":30,"transport_plan":"地铁与步行",'
+@@ -342,39 +477,53 @@ def revise(data: dict) -> dict:
+               '"lodging":null,"travel_legs":[]}],"summary":"一句话说明改动"}。'
+               "现有行程 JSON：" + json.dumps(days, ensure_ascii=False))
+     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]
++    deadline = time.monotonic() + MODEL_BUDGET
+     for attempt in range(2):
+-        result = deepseek(messages)
++        remaining = deadline - time.monotonic()
++        if remaining < 2:
++            raise RuntimeError("DeepSeek 调整超时，请稍后重试")
+         try:
++            result = deepseek(messages, timeout=max(2.0, min(MODEL_TIMEOUT, remaining)))
+             updates = result.get("updates")
+             if not isinstance(updates, list) or not updates or len(updates) > duration:
+                 raise ValueError("没有返回可用的行程修改")
+             patched = list(days)
+-            seen: set[int] = set()
++            touched: set[int] = set()
+             for raw in updates:
+                 if not isinstance(raw, dict) or isinstance(raw.get("day"), bool) or not isinstance(raw.get("day"), int):
+                     raise ValueError("修改日期无效")
+                 n = raw["day"]
+-                if n in seen or not 1 <= n <= duration or n in protected or (targets and n not in targets):
++                if n in touched or not 1 <= n <= duration or n in protected or (targets and n not in targets):
+                     raise ValueError("修改了未指定或已保护的日期")
+                 patched[n - 1] = clean_day(raw, n, complete=complete_plan, overnight=n < duration)
+-                seen.add(n)
+-            if complete_plan and origin != destination:
+-                if not any(leg["phase"] == "去程" for leg in patched[0]["travel_legs"]):
+-                    raise ValueError("缺少去程交通安排")
+-                if not any(leg["phase"] == "返程" for leg in patched[-1]["travel_legs"]):
+-                    raise ValueError("缺少返程交通安排")
++                touched.add(n)
++            if complete_plan:
++                check_travel_legs(patched, origin, destination, duration)
+             if patched == days:
+                 raise ValueError("行程没有实际变化")
++            changed = [n for n in range(1, duration + 1) if patched[n - 1] != days[n - 1]]
++            changes = [{"day": n, "fields": changed_fields(days[n - 1], patched[n - 1])} for n in changed]
+             checks = check_budget(patched, budget, before_total if keep_cost else None)
+             checks["protected_days_unchanged"] = all(patched[n - 1] == days[n - 1] for n in protected)
+             checks["protected_days"] = sorted(protected)
+             checks["previous_estimated_cost"] = before_total
++            checks["items"] = build_check_items(patched, budget, checks["estimated_cost"], origin=origin,
++                destination=destination, duration=duration, complete_plan=complete_plan,
++                protected=protected, changed_days=changed, keep_cost=keep_cost, previous_cost=before_total)
+             summary = text(result.get("summary", "已调整行程"), 160, "调整说明")
+-            return {"days": patched, "changed_days": sorted(seen), "summary": summary, "checks": checks, "model": MODEL}
++            return {"days": patched, "changed_days": changed, "changes": changes,
++                    "summary": summary, "checks": checks, "model": MODEL}
++        except ModelFatal:
++            raise
++        except ModelRetryable as error:
++            if attempt:
++                raise
++            messages.append({"role": "user", "content": "上一次响应未成功解析或连接中断。请重新输出完整、有效的 JSON，包含 updates 与 summary。"})
+         except ValueError as error:
+             if attempt:
+                 raise RuntimeError(f"AI 修改未通过约束检查：{error}") from error
+             messages.append({"role": "user", "content": f"上一次 JSON 未通过校验：{error}。请保留受保护日期，并重新输出完整 JSON。"})
++    raise RuntimeError("DeepSeek 调整失败，请稍后重试")
+ 
+ 
+ def route_map(data: dict) -> dict:
+@@ -511,22 +660,36 @@ class Handler(SimpleHTTPRequestHandler):
+             self.json_response(404, {"error": "接口不存在"})
+             return
+         origin = self.headers.get("Origin")
+-        if origin and origin != f"http://{self.headers.get('Host')}":
+-            self.json_response(403, {"error": "跨站请求被拒绝"})
+-            return
++        if origin:
++            parsed_origin = urllib.parse.urlparse(origin)
++            if parsed_origin.scheme not in ("http", "https") or parsed_origin.netloc != self.headers.get("Host", ""):
++                self.json_response(403, {"error": "跨站请求被拒绝"})
++                return
+         size = self.headers.get("Content-Length", "")
+         if not size.isdigit() or not 0 < int(size) <= MAX_BODY:
+             self.json_response(413, {"error": "请求内容过大或为空"})
+             return
++        if self.path.endswith("generate"):
++            scope = "generate"
++        elif self.path.endswith("revise"):
++            scope = "revise"
++        elif self.path == "/api/map/day":
++            scope = "map"
++        else:
++            scope = "weather"
++        client_header = self.headers.get("X-Trip-Client", "")
++        client_key = client_header if re.fullmatch(r"[A-Za-z0-9_-]{8,64}", client_header) else self.client_address[0]
+         with _lock:
+             now = time.monotonic()
+-            history = [t for t in _calls.get(self.client_address[0], []) if now - t < RATE_WINDOW]
+-            if len(history) >= RATE_LIMIT:
++            bucket = (client_key, scope)
++            history = [t for t in _calls.get(bucket, []) if now - t < RATE_WINDOW]
++            if len(history) >= RATE_LIMITS[scope]:
+                 self.json_response(429, {"error": "请求过于频繁，请稍后再试"})
+                 return
+             history.append(now)
+-            _calls[self.client_address[0]] = history
+-        if not _slots.acquire(blocking=False):
++            _calls[bucket] = history
++        slot = _model_slots if scope in ("generate", "revise") else _aux_slots
++        if not slot.acquire(blocking=False):
+             self.json_response(503, {"error": "服务繁忙，请稍后重试"})
+             return
+         try:
+@@ -547,7 +710,7 @@ class Handler(SimpleHTTPRequestHandler):
+         except (RuntimeError, OSError) as error:
+             self.json_response(502, {"error": str(error)})
+         finally:
+-            _slots.release()
++            slot.release()
+ 
+ 
+ if __name__ == "__main__":
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/tests/test_copilot.py" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/tests/test_copilot.py"
+index a9529cc..a2ab08b 100644
+--- "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/tests/test_copilot.py"
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/tests/test_copilot.py"
+@@ -1,3 +1,5 @@
++import copy
++import json
+ import unittest
+ from datetime import datetime, timedelta
+ from unittest.mock import patch
+@@ -33,6 +35,25 @@ def complete_day(number, last=False):
+     return item
+ 
+ 
++def middle_day(number):
++    item = complete_day(number)
++    item["travel_legs"] = []
++    return item
++
++
++def future_range(days=2):
++    start = datetime.now(ZoneInfo("Asia/Shanghai")).date() + timedelta(days=4)
++    end = start + timedelta(days=days - 1)
++    return start.isoformat(), end.isoformat()
++
++
++def generate_payload(days=2, origin="上海", destination="成都"):
++    start, end = future_range(days)
++    return {"origin": origin, "destination": destination, "start_date": start, "end_date": end,
++            "duration": days, "party_size": 3, "budget": 5000, "preferences": "美食、博物馆",
++            "custom_requirements": "少走路"}
++
++
+ class CopilotValidationTests(unittest.TestCase):
+     def test_date_range_and_group_budget_reach_model(self):
+         start = datetime.now(ZoneInfo("Asia/Shanghai")).date() + timedelta(days=4)
+@@ -74,10 +95,94 @@ class CopilotValidationTests(unittest.TestCase):
+         with self.assertRaisesRegex(ValueError, "住宿"):
+             server.clean_day(incomplete, 1, complete=True, overnight=True)
+ 
++    def test_meal_overlaps_activity_is_rejected(self):
++        item = complete_day(1)
++        item["meals"][0]["time"] = "09:30"
++        with self.assertRaisesRegex(ValueError, "时间冲突"):
++            server.clean_day(item, 1, complete=True, overnight=True)
++
++    def test_overlapping_meals_are_rejected(self):
++        item = complete_day(1)
++        item["meals"].append({"meal_type": "晚餐", "time": "12:30", "place": "附近餐馆",
++                              "description": "规划估算", "cost": 80})
++        with self.assertRaisesRegex(ValueError, "用餐时间冲突"):
++            server.clean_day(item, 1, complete=True, overnight=True)
++
++    def test_activity_crossing_midnight_is_rejected(self):
++        item = complete_day(1)
++        item["activities"][1]["time"] = "23:30"
++        item["activities"][1]["duration_minutes"] = 90
++        with self.assertRaisesRegex(ValueError, "跨越午夜"):
++            server.clean_day(item, 1, complete=True, overnight=True)
++
++    def test_zero_total_cost_is_rejected(self):
++        item = complete_day(1)
++        item["transport_cost"] = 0
++        for activity in item["activities"]:
++            activity["cost"] = 0
++        for meal in item["meals"]:
++            meal["cost"] = 0
++        item["lodging"]["cost"] = 0
++        for leg in item["travel_legs"]:
++            leg["cost"] = 0
++        with self.assertRaisesRegex(ValueError, "全部费用估算为 0"):
++            server.check_budget([item], 1000)
++
++    def test_wrong_travel_leg_direction_is_retried_then_rejected(self):
++        first = complete_day(1)
++        first["travel_legs"][0]["from"] = "北京"
++        first["travel_legs"][0]["to"] = "广州"
++        payload = generate_payload()
++        with patch.object(server, "deepseek", return_value={"days": [first, complete_day(2, last=True)], "summary": "x"}) as mocked:
++            with self.assertRaisesRegex(RuntimeError, "去程起终点应为 上海→成都"):
++                server.generate(payload)
++        self.assertEqual(mocked.call_count, 2)
++
++    def test_return_leg_in_wrong_day_is_rejected(self):
++        days = [complete_day(1), middle_day(2), complete_day(3, last=True)]
++        days[1]["travel_legs"] = [copy.deepcopy(days[0]["travel_legs"][0])]
++        with self.assertRaisesRegex(ValueError, "第 2 天不应安排去程"):
++            server.check_travel_legs(days, "上海", "成都", 3)
++
++    def test_generate_returns_structured_checks_and_unverified_notice(self):
++        payload = generate_payload()
++        with patch.object(server, "deepseek", return_value={"days": [complete_day(1), complete_day(2, last=True)], "summary": "轻松游"}):
++            result = server.generate(payload)
++        items = {item["id"]: item for item in result["checks"]["items"]}
++        for check_id in ("structure", "timeline", "travel_legs", "budget"):
++            self.assertEqual(items[check_id]["status"], "passed")
++        self.assertEqual(items["price_verification"]["status"], "unverified")
++        self.assertIn("未接入", items["price_verification"]["detail"])
++
++    def test_malformed_json_error_is_retried(self):
++        payload = generate_payload()
++        with patch.object(server, "deepseek", side_effect=[
++                server.ModelRetryable("DeepSeek 返回的 JSON 无法解析，请重试"),
++                {"days": [complete_day(1), complete_day(2, last=True)], "summary": "重试成功"}]) as mocked:
++            result = server.generate(payload)
++        self.assertEqual(mocked.call_count, 2)
++        self.assertEqual(result["summary"], "重试成功")
++
++    def test_model_fatal_error_is_not_retried(self):
++        payload = generate_payload()
++        with patch.object(server, "deepseek", side_effect=server.ModelFatal("DeepSeek 密钥或账户不可用")) as mocked:
++            with self.assertRaisesRegex(server.ModelFatal, "密钥或账户不可用"):
++                server.generate(payload)
++        self.assertEqual(mocked.call_count, 1)
++
+     def test_protected_day_in_natural_language(self):
+         self.assertEqual(server.protected_days_in("保留第一天，第二天晚点出发", 3), {1})
+         self.assertEqual(server.protected_days_in("保留12月21日，12月22日晚点出发", 3, "2026-12-21"), {1})
+         self.assertEqual(server.referenced_days("12月22日晚点出发", 3, "2026-12-21"), {2})
++        self.assertEqual(server.protected_days_in("第一天保持原样，第二天晚点出发", 3), {1})
++        self.assertEqual(server.protected_days_in("第一天别动，第二天晚点出发", 3), {1})
++        self.assertEqual(server.protected_days_in("第二天晚点出发，其他天不变", 3), {1, 3})
++        self.assertEqual(server.protected_days_in("保留第一天，第二天晚点出发，其余天不变", 3), {1, 3})
++
++    def test_keep_cost_phrases(self):
++        for instruction in ("预算不变，第二天晚点出发", "费用不增加", "花费不能增加", "总费用不变"):
++            self.assertTrue(server.wants_keep_cost(instruction), instruction)
++        self.assertFalse(server.wants_keep_cost("预算不要超，第二天晚点出发"))
+ 
+     def test_revise_retries_and_preserves_locked_day(self):
+         original = [day(1), day(2)]
+@@ -92,6 +197,50 @@ class CopilotValidationTests(unittest.TestCase):
+         self.assertEqual(result["days"][0], server.clean_day(original[0], 1))
+         self.assertTrue(result["checks"]["protected_days_unchanged"])
+         self.assertTrue(result["checks"]["cost_not_increased"])
++        self.assertIn("changes", result)
++        self.assertEqual(result["changes"][0]["day"], 2)
++
++    def test_revise_reports_only_actually_changed_days_and_fields(self):
++        original = [complete_day(1), complete_day(2, last=True)]
++        changed = copy.deepcopy(original[1])
++        changed["activities"][0]["time"] = "10:00"
++        payload = {"trip": {"origin": "上海", "destination": "成都", "duration": 2, "party_size": 3,
++                            "budget": 5000, "complete_plan": True, "days": original},
++                   "instruction": "第一天和第二天都轻松一点", "protected_days": [], "keep_cost": True}
++        with patch.object(server, "deepseek", return_value={"updates": [copy.deepcopy(original[0]), changed], "summary": "第二天晚点出发"}):
++            result = server.revise(payload)
++        self.assertEqual(result["changed_days"], [2])
++        self.assertEqual([item["day"] for item in result["changes"]], [2])
++        fields = {item["field"] for item in result["changes"][0]["fields"]}
++        self.assertEqual(fields, {"activities"})
++        scope = next(item for item in result["checks"]["items"] if item["id"] == "scope")
++        self.assertEqual(scope["status"], "passed")
++        self.assertIn("受保护：无", scope["detail"])
++        self.assertIn("实际变更：第 2 天", scope["detail"])
++
++    def test_ten_day_complete_revise_payload_fits_body_limit(self):
++        days = []
++        for n in range(1, 11):
++            day = complete_day(n, last=n == 10)
++            if n not in (1, 10):
++                day["travel_legs"] = []
++            day["title"] = "城市深度漫游，核对开放时间和交通" * 3
++            day["transport_plan"] = "地铁与步行为主，预留换乘和休息时间；费用为全员估算。" * 4
++            for activity in day["activities"]:
++                activity["description"] = "参观当地历史文化街区并自由安排用餐，开放时间和预约要求出行前核对。" * 4
++            for meal in day["meals"]:
++                meal["description"] = "当地特色餐饮，价格和营业时间以实际为准。" * 6
++            if day["lodging"]:
++                day["lodging"]["description"] = "建议选择地铁站周边交通便利的住宿，具体房源和房价待查询。" * 4
++            for leg in day["travel_legs"]:
++                leg["description"] = "建议预留充足时间，实际班次、票价和耗时以出行为准。" * 5
++            days.append(day)
++        payload = {"trip": {"origin": "上海", "destination": "成都", "start_date": "2026-12-30", "duration": 10,
++                            "party_size": 4, "budget": 50000, "complete_plan": True, "days": days},
++                   "instruction": "保留第一天，第二天晚点出发，其他天不变", "protected_days": [1], "keep_cost": True}
++        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
++        self.assertGreater(len(body), 24_000)
++        self.assertLessEqual(len(body), server.MAX_BODY)
+ 
+ 
+ if __name__ == "__main__":
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/ai-integration.js" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/ai-integration.js"
+index 2925e34..3110dd0 100644
+--- "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/ai-integration.js"
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/ai-integration.js"
+@@ -7,6 +7,16 @@ const weatherNames = code => code == null ? '天气未知' : code === 0 ? '晴'
+ const addDays = (iso, days) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
+ const dayDate = (trip, day) => trip.start_date ? addDays(trip.start_date, day - 1) : '';
+ const dateLabel = iso => iso ? `${Number(iso.slice(5, 7))}月${Number(iso.slice(8, 10))}日` : '';
++const tripClientId = (() => {
++  try {
++    let id = localStorage.getItem('trip-agent-client-v1');
++    if (!/^[A-Za-z0-9_-]{8,64}$/.test(id || '')) {
++      id = (crypto.randomUUID?.() || `browser-${Date.now()}-${Math.random().toString(36).slice(2)}`).slice(0, 64);
++      localStorage.setItem('trip-agent-client-v1', id);
++    }
++    return id;
++  } catch { return `browser-${Date.now()}-${Math.random().toString(36).slice(2)}`.slice(0, 64); }
++})();
+ 
+ function updateWeatherCard(trip) {
+   const card = document.querySelector('.weather-card');
+@@ -45,9 +55,9 @@ async function apiPost(path, body) {
+   try {
+     response = await fetch(path, {
+       method: 'POST',
+-      headers: {'Content-Type': 'application/json'},
++      headers: {'Content-Type': 'application/json', 'X-Trip-Client': tripClientId},
+       body: JSON.stringify(body),
+-      signal: AbortSignal.timeout(100000)
++      signal: AbortSignal.timeout(120000)
+     });
+   } catch {
+     throw new Error('连接行程服务失败，请检查网络后重试');
+@@ -77,6 +87,7 @@ renderTrip = function () {
+     });
+   }
+   renderCostsAndEssentials(current);
++  renderTrustChecks(current);
+   const help = document.querySelector('.assistant-box p');
+   if (help && current.source === 'deepseek') help.textContent = '告诉助手想调整哪一天、希望保留什么，以及预算或节奏要求。仅更新相关日期，可撤销上次修改。';
+   if (current.source === 'deepseek') renderCopilotControls(current);
+@@ -87,6 +98,21 @@ function persistTripState() {
+   catch { toast('浏览器存储空间不足'); }
+ }
+ 
++function checkBadge(item) {
++  const passed = item.status === 'passed';
++  return `<span class="trust-check ${passed ? 'check-pass' : 'check-warn'}" title="${esc(item.detail || '')}">${passed ? '✓' : '△'} ${esc(item.label)}</span>`;
++}
++
++function renderTrustChecks(trip) {
++  const items = Array.isArray(trip.checks?.items) ? trip.checks.items : [];
++  const note = document.querySelector('.trip-view .note');
++  if (!items.length || !note) return;
++  const box = document.createElement('div');
++  box.className = 'trust-checks';
++  box.innerHTML = `<span class="trust-title">系统核对</span>${items.map(checkBadge).join('')}`;
++  note.after(box);
++}
++
+ function renderCostsAndEssentials(trip) {
+   if (!trip.complete_plan) return;
+   const totals = trip.days.reduce((sum, day) => {
+@@ -180,6 +206,7 @@ $('plan-form').onsubmit = async event => {
+       id: crypto.randomUUID(), origin, destination, start_date, end_date, duration, party_size, budget, preferences, custom_requirements,
+       source: 'deepseek', previous: null, days: result.days,
+       complete_plan: true, protected_days: [], keep_cost: false, conversation: [],
++      checks: result.checks,
+       data_note: `DeepSeek 规划参考：${cleanSummary(result.summary)}。景点、餐饮、住宿与交通均为 ${party_size} 人合计估算；具体房源、票价、班次及开放时间尚未实时核验。`
+     });
+     selected = 0;
+@@ -217,23 +244,35 @@ revise = async function (event) {
+   }
+ };
+ 
++const previewFieldLabels = {title:'每日标题', transport_cost:'市内交通费用', transport_plan:'市内交通安排', activities:'景点与活动', meals:'餐饮', lodging:'住宿', travel_legs:'往返交通'};
++
++function previewFieldText(day, field) {
++  if (field === 'title') return day.title || '';
++  if (field === 'transport_cost') return money(day.transport_cost);
++  if (field === 'transport_plan') return `${day.transport_plan || '按当日行程选择'} · ${money(day.transport_cost)}`;
++  if (field === 'activities') return (day.activities || []).map(a => `${a.time} ${a.place} · ${money(a.cost)} · ${a.duration_minutes ?? '—'} 分钟`).join('\n') || '无';
++  if (field === 'meals') return (day.meals || []).map(m => `${m.time} ${m.meal_type} ${m.place} · ${money(m.cost)}`).join('\n') || '无';
++  if (field === 'lodging') return day.lodging ? `${day.lodging.name}（${day.lodging.area}） · ${money(day.lodging.cost)}\n${day.lodging.description || ''}` : '无（返程日）';
++  if (field === 'travel_legs') return (day.travel_legs || []).map(l => `${l.phase} ${l.mode}：${l.from} → ${l.to} · ${money(l.cost)}，约 ${l.duration_minutes} 分钟`).join('\n') || '无';
++  return '';
++}
++
+ function showRevisionPreview(before, result, instruction, submitButton) {
+   document.querySelector('.revision-preview')?.remove();
+   const oldCost = total(copy(before)).estimated_total;
+   const newCost = total({days:result.days}).estimated_total;
+   const delta = newCost - oldCost;
++  const checkItems = Array.isArray(result.checks?.items) ? result.checks.items : [];
++  const warnings = checkItems.filter(item => item.status !== 'passed').map(item => item.detail).filter(Boolean);
++  const serverFields = new Map((result.changes || []).map(change => [change.day, (change.fields || []).map(item => item.field)]));
++  const changedDays = result.changed_days || [];
+   const card = document.createElement('section');
+   card.className = 'revision-preview';
+-  card.innerHTML = `<div class="preview-top"><span class="section-kicker">REVIEW AI CHANGES</span><h4>先看改动，再决定是否应用</h4><p>${esc(result.summary)}</p></div><div class="preview-checks"><span>✓ 受保护日期未改变</span><span>✓ 时间与预算检查通过</span><span>估算费用${delta > 0 ? '增加' : delta < 0 ? '减少' : '不变'}${delta === 0 ? '' : ` ${money(Math.abs(delta))}`}</span></div>${result.changed_days.map(n => {
++  card.innerHTML = `<div class="preview-top"><span class="section-kicker">REVIEW AI CHANGES</span><h4>先看改动，再决定是否应用</h4><p>${esc(result.summary)}</p></div><div class="preview-checks">${checkItems.map(checkBadge).join('')}<span class="trust-check check-cost">估算费用${delta > 0 ? '增加' : delta < 0 ? '减少' : '不变'}${delta === 0 ? '' : ` ${money(Math.abs(delta))}`}</span></div>${warnings.length ? `<p class="preview-caveat">△ ${esc(warnings.join(' '))}</p>` : ''}${changedDays.map(n => {
+     const old = before.days[n-1], next = result.days[n-1];
+-    const rows = day => [
+-      ...day.activities.map(a => `<li><time>${esc(a.time)}</time><span>${esc(a.place)} · ${money(a.cost)}</span></li>`),
+-      ...(day.meals || []).map(m => `<li><time>餐饮</time><span>${esc(m.meal_type)} ${esc(m.place)} · ${money(m.cost)}</span></li>`),
+-      ...(day.lodging ? [`<li><time>住宿</time><span>${esc(day.lodging.name)} · ${money(day.lodging.cost)}</span></li>`] : []),
+-      `<li><time>市内交通</time><span>${money(day.transport_cost)}</span></li>`,
+-      ...(day.travel_legs || []).map(l => `<li><time>${esc(l.phase)}</time><span>${esc(l.mode)} ${esc(l.from)} → ${esc(l.to)} · ${money(l.cost)}</span></li>`)
+-    ].join('');
+-    return `<div class="preview-day"><h5>第 ${n} 天 · ${esc(next.title)}</h5><div class="preview-columns"><div><strong>原计划</strong><ul>${rows(old)}</ul></div><div><strong>AI 建议</strong><ul>${rows(next)}</ul></div></div></div>`;
++    const fields = serverFields.get(n) || Object.keys(previewFieldLabels).filter(field => JSON.stringify(old[field] ?? null) !== JSON.stringify(next[field] ?? null));
++    const fieldRows = fields.map(field => `<div class="preview-field"><h6>${esc(previewFieldLabels[field] || field)}</h6><div class="preview-columns"><div><strong>原计划</strong><p class="preview-diff-text">${esc(previewFieldText(old, field))}</p></div><div><strong>AI 建议</strong><p class="preview-diff-text">${esc(previewFieldText(next, field))}</p></div></div></div>`).join('');
++    return `<div class="preview-day"><h5>第 ${n} 天 · ${esc(next.title)} <small>${fields.length} 项变更</small></h5>${fieldRows || '<p class="preview-unchanged">该日没有字段差异。</p>'}</div>`;
+   }).join('')}<div class="preview-actions"><button type="button" class="preview-dismiss">放弃建议</button><button type="button" class="preview-apply">应用修改</button></div>`;
+   document.querySelector('.assistant-box').append(card);
+   card.scrollIntoView({behavior:'smooth', block:'center'});
+@@ -248,6 +287,7 @@ function showRevisionPreview(before, result, instruction, submitButton) {
+     const old = copy(before); old.previous = null;
+     current.days = result.days;
+     current.previous = old;
++    current.checks = result.checks;
+     current.data_note = `DeepSeek 调整：${cleanSummary(result.summary)}。景点、餐饮、住宿与交通均为 ${current.party_size || 1} 人合计估算；具体房源、票价、班次及开放时间尚未实时核验。`;
+     current.conversation = [...(current.conversation || []), {role:'user', text:instruction}, {role:'agent', text:result.summary}].slice(-12);
+     save(total(current));
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/copilot.css" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/copilot.css"
+index 0c18cad..62e6b8d 100644
+--- "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/copilot.css"
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/copilot.css"
+@@ -18,14 +18,25 @@
+ .copilot-message>span{display:block;color:#5a7da0;font-size:10px;font-weight:700;margin-bottom:4px}
+ .copilot-message p{font-size:12px!important;line-height:1.6!important;color:#29425c!important;margin:0!important}
+ .revision-preview{margin-top:18px;border:1px solid #b6d6f5;border-radius:13px;background:#fff;box-shadow:0 12px 30px #1b5d9a12;overflow:hidden}
++.trust-checks{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 4px;padding:10px 12px;border:1px solid #d9e8f5;border-radius:10px;background:#f8fbff}
++.trust-title{font-size:11px;font-weight:700;color:#416487;margin-right:3px}
++.trust-check{display:inline-flex;align-items:center;border-radius:18px;padding:6px 9px;font-size:11px;font-weight:700;line-height:1.3;cursor:help}
++.trust-check.check-pass{background:#ecf7f2;color:#39825e}
++.trust-check.check-warn{background:#fff4df;color:#936319}
++.trust-check.check-cost{background:#edf4fc;color:#4974a1}
+ .preview-top{padding:20px 20px 13px;background:linear-gradient(110deg,#ecf6ff,#fff)}
+ .preview-top h4{color:#173f69;font-size:18px;margin:6px 0}
+ .preview-top p{color:#59738c!important;font-size:12px!important;line-height:1.6!important;margin:0!important}
+-.preview-checks{display:flex;gap:8px;flex-wrap:wrap;padding:13px 20px;border-bottom:1px solid #e5eef7}
+-.preview-checks span{border-radius:18px;background:#ecf7f2;color:#39825e;padding:6px 9px;font-size:11px;font-weight:700}
+-.preview-checks span:last-child{background:#edf4fc;color:#4974a1}
++.preview-checks{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:13px 20px;border-bottom:1px solid #e5eef7}
++.preview-checks .check-cost{margin-left:auto}
++.preview-caveat{margin:0!important;padding:10px 20px;background:#fff8e8;color:#8a5b12!important;font-size:11px!important;line-height:1.6!important;border-bottom:1px solid #f2e6ce}
+ .preview-day{padding:15px 20px;border-bottom:1px solid #eaf0f6}
+ .preview-day h5{margin:0 0 11px;color:#2d547d;font-size:13px}
++.preview-day h5 small{margin-left:6px;color:#7c94aa;font-size:10px;font-weight:500}
++.preview-field{margin-top:13px}
++.preview-field h6{margin:0 0 6px;color:#3d6084;font-size:11px;letter-spacing:.02em}
++.preview-diff-text{white-space:pre-line;margin:7px 0 0!important;color:#34516d!important;font-size:11px!important;line-height:1.6!important}
++.preview-unchanged{margin:0;color:#7b91a8;font-size:11px}
+ .preview-columns{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+ .preview-columns>div{background:#f7faff;border:1px solid #e7eef6;border-radius:9px;padding:11px}
+ .preview-columns>div:last-child{background:#eef7ff;border-color:#cfe4fa}
+@@ -38,4 +49,4 @@
+ .preview-dismiss{border:1px solid #d7e4f1;background:#fff;color:#557592}
+ .preview-apply{border:1px solid #3179c5;background:#3179c5;color:#fff}
+ .preview-apply:hover{background:#205e9e}
+-@media(max-width:650px){.guard-heading{display:block}.guard-heading span{display:block;margin-top:5px}.preview-columns{grid-template-columns:1fr}.preview-actions{justify-content:stretch}.preview-actions button{flex:1}.copilot-message{max-width:95%}}
++@media(max-width:650px){.guard-heading{display:block}.guard-heading span{display:block;margin-top:5px}.preview-columns{grid-template-columns:1fr}.preview-actions{justify-content:stretch}.preview-actions button{flex:1}.copilot-message{max-width:95%}.trust-checks{gap:6px}.preview-checks .check-cost{margin-left:0}}
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/index.html" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/index.html"
+index 3683ac8..07b1d91 100644
+--- "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/index.html"
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/index.html"
+@@ -3,7 +3,7 @@
+ <head>
+   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+   <meta name="theme-color" content="#0e2542"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><title>Trip Agent · 智能旅行规划助手</title>
+-  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/reference-home.css"><link rel="stylesheet" href="/design-polish.css?v=2"><link rel="stylesheet" href="/vendor/leaflet/leaflet.css"><link rel="stylesheet" href="/route-map.css"><link rel="stylesheet" href="/copilot.css"><link rel="stylesheet" href="/planner-upgrades.css?v=2">
++  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/reference-home.css"><link rel="stylesheet" href="/design-polish.css?v=2"><link rel="stylesheet" href="/vendor/leaflet/leaflet.css"><link rel="stylesheet" href="/route-map.css"><link rel="stylesheet" href="/copilot.css?v=2"><link rel="stylesheet" href="/planner-upgrades.css?v=2">
+ </head>
+ <body>
+   <header class="site-header"><div class="nav container">
+@@ -41,5 +41,5 @@
+     <section class="how-section" id="how"><div class="container"><span class="section-kicker">HOW IT WORKS</span><h2>从灵感到出发，只需三步</h2><div class="how-grid"><article><span class="how-no">01</span><div class="how-icon">⌖</div><h3>说出你的想法</h3><p>选择出发地、目的地、日期、人数、偏好与预算。</p></article><article><span class="how-no">02</span><div class="how-icon">▤</div><h3>获得完整行程</h3><p>逐日查看景点、餐饮、住宿、交通、天气与费用。</p></article><article><span class="how-no">03</span><div class="how-icon">✧</div><h3>边聊边调整</h3><p>一句“第二天晚点出发”，即可修改已有行程。</p></article></div></div></section>
+   </main><footer><div class="container footer-inner"><span class="brand"><span class="brand-mark">✦</span>Trip<span class="brand-accent">Agent</span></span><span>让每次出发，都更从容。</span><small>课程演示项目 · 地点、价格与时间请在出行前核对</small></div></footer>
+   <div id="toast" role="status" aria-live="polite"></div>
+-  <script src="/local-store.js?v=6" defer></script><script src="/demo-trip.js?v=1" defer></script><script src="/ai-integration.js?v=7" defer></script><script src="/vendor/leaflet/leaflet.js" defer></script><script src="/route-map.js?v=4" defer></script>
++  <script src="/local-store.js?v=7" defer></script><script src="/demo-trip.js?v=1" defer></script><script src="/ai-integration.js?v=8" defer></script><script src="/vendor/leaflet/leaflet.js" defer></script><script src="/route-map.js?v=4" defer></script>
+ </body></html>
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/local-store.js" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/local-store.js"
+index a16459f..007f786 100644
+--- "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/local-store.js"
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/06.\346\272\220\344\273\243\347\240\201/trip-agent/web/local-store.js"
+@@ -13,7 +13,7 @@ function save(t){trips=trips.filter(x=>x.id!==t.id);trips.unshift(t);trips=trips
+ function makeTrip(destination,duration,budget,preferences){let curated=!!places[destination],list=places[destination]||[[destination+'城市中心','熟悉城市与街区；请核对具体地点',0],[destination+'当地博物馆','了解当地文化；请确认开放信息',0],[destination+'特色街区','漫步并体验地方餐饮；请核对具体地点',65]];return total({id:crypto.randomUUID(),destination,duration,budget,preferences,source:'demo',previous:null,data_note:curated?'演示地点清单及费用估算；不含住宿、往返交通，开放时间和价格请在出行前核对。':'该目的地没有已整理的地点数据，当前为通用示例；请核对具体地点是否存在。费用不含住宿和往返交通。',days:Array.from({length:duration},(_,n)=>({day:n+1,title:['初见城市','文化与街巷','自在漫游'][n%3],transport_cost:30,activities:Array.from({length:3},(_,j)=>{let p=list[(n*3+j)%list.length];return{time:['09:30','12:00','15:00'][j],place:p[0],description:p[1],cost:p[2],category:p[2]?'体验':'景点'}})}))})}
+ function renderList(){$('trip-list').innerHTML=trips.length?trips.map(t=>`<button class="trip-item ${current?.id===t.id?'active':''}" data-id="${esc(t.id)}"><strong>${esc(t.destination)} · ${t.duration} 日游</strong><small>预计 ${money(t.estimated_total)} · 本地保存</small></button>`).join(''):'<div class="empty-small">还没有保存的行程。<br>从上方创建第一趟旅行吧。</div>';document.querySelectorAll('.trip-item').forEach(b=>b.onclick=()=>{current=trips.find(t=>t.id===b.dataset.id);selected=0;renderList();renderTrip();$('itinerary').scrollIntoView({behavior:'smooth'})})}
+ function renderTrip(){if(!current)return;let t=current,d=t.days[selected]||t.days[0];$('main-panel').innerHTML=`<div class="trip-view"><div class="trip-head"><div><span class="section-kicker">YOUR JOURNEY</span><h3>${esc(t.destination)} · ${t.duration} 日旅行</h3><p>偏好：${esc(t.preferences||'随心探索')} · 规则演示</p></div><div class="trip-head-actions"><button class="action-btn" id="md">↓ Markdown</button><button class="action-btn" id="json">↓ JSON</button><button class="action-btn" id="undo">↶ 撤销</button></div></div><div class="stats"><div class="stat"><small>全程总预算</small><strong>${money(t.budget)}</strong></div><div class="stat"><small>行程费用估算</small><strong class="${t.estimated_total>t.budget?'over':''}">${money(t.estimated_total)}</strong></div><div class="stat"><small>剩余预算</small><strong class="${t.budget-t.estimated_total<0?'over':''}">${money(t.budget-t.estimated_total)}</strong></div></div><div class="note">${esc(t.data_note)} 数据保存在当前浏览器。</div><div class="day-tabs">${t.days.map((x,i)=>`<button class="day-tab ${i===selected?'active':''}" data-day="${i}">DAY ${x.day}</button>`).join('')}</div><h4 class="day-title">Day ${d.day} · ${esc(d.title)}</h4><div class="timeline">${d.activities.map((a,i)=>`<div class="activity"><time>${esc(a.time)}</time><div><strong>${esc(a.place)}</strong><p>${esc(a.description)} · <a class="map-link" target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/search?query=${encodeURIComponent(t.destination+' '+a.place)}">地图 ↗</a> <button class="edit-link" data-edit="${i}">编辑</button></p></div><span class="activity-cost">${money(a.cost)}</span></div>`).join('')}</div><div class="assistant-box"><h4>✦ 快速调整行程</h4><p>演示模式支持晚点出发、减少活动、降低费用和增加博物馆；也可以直接编辑活动。</p><form id="revise-form" class="revise-row"><input id="instruction" placeholder="例如：第二天不想早起，安排轻松一点" maxlength="300" required><button type="submit">调整行程 ↗</button></form><div class="prompt-chips"><button data-prompt="第二天晚点出发，安排轻松一点">第二天晚点出发</button><button data-prompt="减少步行和活动">减少步行</button><button data-prompt="降低预算">降低预算</button><button data-prompt="第一天增加博物馆">增加博物馆</button></div></div></div>`;document.querySelectorAll('.day-tab').forEach(b=>b.onclick=()=>{selected=Number(b.dataset.day);renderTrip()});document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{$('instruction').value=b.dataset.prompt;$('instruction').focus()});document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>editActivity(Number(b.dataset.edit)));$('revise-form').onsubmit=revise;$('md').onclick=()=>download(t.destination+'-行程.md',markdown(t),'text/markdown');$('json').onclick=()=>download(t.destination+'-行程.json',JSON.stringify({...t,previous:undefined},null,2),'application/json');$('undo').onclick=()=>{if(!t.previous)return toast('没有可撤销的修改');let old=t.previous;old.previous=null;save(old);toast('已撤销上次修改')}}
+-function editActivity(i){let t=current,a=t.days[selected].activities[i],p=prompt('地点名称',a.place);if(p===null)return;if(!p.trim())return toast('地点不能为空');let time=prompt('开始时间（HH:MM）',a.time);if(time===null)return;if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return toast('时间格式应为 HH:MM');let raw=prompt('预计费用（元）',a.cost);if(raw===null)return;let cost=Number(raw);if(!Number.isFinite(cost)||cost<0||cost>10000)return toast('请输入 0–10000 的费用');let old=copy(t);old.previous=null;a.place=p.trim().slice(0,80);a.time=time;a.cost=cost;t.days[selected].activities.sort((x,y)=>x.time.localeCompare(y.time));t.previous=old;save(total(t));toast('活动已更新')}
++function editActivity(i){let t=current,a=t.days[selected].activities[i],p=prompt('地点名称',a.place);if(p===null)return;if(!p.trim())return toast('地点不能为空');let time=prompt('开始时间（HH:MM）',a.time);if(time===null)return;if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return toast('时间格式应为 HH:MM');let raw=prompt('预计费用（元）',a.cost);if(raw===null)return;let cost=Number(raw);if(!Number.isFinite(cost)||cost<0||cost>10000)return toast('请输入 0–10000 的费用');let old=copy(t);old.previous=null;a.place=p.trim().slice(0,80);a.time=time;a.cost=cost;t.days[selected].activities.sort((x,y)=>x.time.localeCompare(y.time));t.previous=old;t.checks=null;save(total(t));toast('活动已更新（手动编辑后需重新核对时间与预算）')}
+ function revise(e){e.preventDefault();let t=current,s=$('instruction').value.trim(),old=copy(t);old.previous=null,nums={'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10};let targets=[...s.matchAll(/第\s*([一二三四五六七八九十\d]+)\s*天/g)].map(m=>/^\d+$/.test(m[1])?Number(m[1]):nums[m[1]]).filter(n=>n>=1&&n<=t.days.length);if(!targets.length)targets=t.days.map(d=>d.day);let changed=false;for(let n of targets){let d=t.days[n-1];if(/不早起|晚起|晚点|晚出发|轻松/.test(s)){d.activities.slice(0,3).forEach((a,i)=>a.time=['10:30','13:30','16:00'][i]);d.activities=d.activities.slice(0,3);changed=true}if(/少走|少安排|减少景点|减少活动|轻松/.test(s)&&d.activities.length>2){d.activities=d.activities.slice(0,2);changed=true}if(/省钱|降低预算|便宜|减少预算/.test(s)){d.activities.forEach(a=>a.cost=Math.round(a.cost*.7));d.transport_cost=Math.round(d.transport_cost*.7);changed=true}if(s.includes('博物馆')&&!d.activities.some(a=>a.place.includes('博物馆'))){let museum=places[t.destination]?.find(p=>p[0].includes('博物馆'));d.activities.push({time:'17:00',place:museum?.[0]||t.destination+'当地博物馆',description:'参观展览；请提前核对预约和开放时间',cost:0,category:'景点'});d.activities.sort((a,b)=>a.time.localeCompare(b.time));changed=true}}if(!changed)return toast('演示模式支持晚点出发、减少活动、降低预算、增加博物馆，或手动编辑活动');t.previous=old;save(total(t));toast('已调整第 '+targets.join('、')+' 天')}
+ function markdown(t){
+   const lines=[`# ${t.origin?`${t.origin} → `:''}${t.destination} ${t.duration} 日行程`,'',`全程总预算：${money(t.budget)} · 全员费用估算：${money(t.estimated_total)}`,'',t.data_note,''];
+diff --git "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/07.\351\203\250\347\275\262\346\226\207\344\273\266/\351\203\250\347\275\262\350\257\264\346\230\216.md" "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/07.\351\203\250\347\275\262\346\226\207\344\273\266/\351\203\250\347\275\262\350\257\264\346\230\216.md"
+index ef4c8de..0a63a6e 100644
+--- "a/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/07.\351\203\250\347\275\262\346\226\207\344\273\266/\351\203\250\347\275\262\350\257\264\346\230\216.md"
++++ "b/01-AI\346\227\205\350\241\214\345\212\251\346\211\213/07.\351\203\250\347\275\262\346\226\207\344\273\266/\351\203\250\347\275\262\350\257\264\346\230\216.md"
+@@ -49,6 +49,18 @@ ssh -N -L 8765:127.0.0.1:8765 -p <SSH_PORT> <SSH_USER>@<SSH_HOST>
+ 
+ `GET /api/health` 显示模型就绪状态；`POST /api/trips/generate` 生成行程；`POST /api/trips/revise` 提议修改；`POST /api/map/day` 绘制地点与路线；`POST /api/weather/forecast` 查询预报。模型密钥只由服务器读取，不会发送给网页。
+ 
++## 模型调用、超时与重试
++
++服务端默认对结构化行程生成关闭思考模式（`thinking: {"type":"disabled"}`），`max_tokens=32000`，单次模型请求超时 45 秒、整次生成/修订总时限 90 秒（两次尝试）：JSON 解析失败、空输出、响应截断、429/5xx 和网络问题会重试一次，401/402/403 不重试。可用环境变量覆盖：
++
++| 环境变量 | 默认值 | 说明 |
++| --- | --- | --- |
++| `TRIP_AGENT_THINKING` | `disabled` | `enabled` 可开启深度思考，但更慢且更易受 90 秒总时限影响 |
++| `TRIP_AGENT_MODEL_TIMEOUT` | `45` | 单次模型请求超时（秒） |
++| `TRIP_AGENT_MODEL_BUDGET` | `90` | 一次 generate/revise 的总时限（秒）；应小于前端 120 秒超时 |
++
++这是课程演示的默认值，不是真实模型质量的承诺；若需要更高质量的复杂约束规划，开启思考模式后应同时评估延迟与超时。`MAX_BODY=200000` 字节，足够字段完整的 10 天修订请求；请求限流按 `X-Trip-Client`（缺省回退到 IP）分别统计生成（8/60 秒）、修订（12/60 秒）、地图（30/60 秒）、天气（30/60 秒）。这不是公网身份认证；对公网发布前仍需 TLS、登录鉴权与更严格的限流。
++
+ ## 验证
+ 
+ ```bash
+diff --git a/README.md b/README.md
+index 5cf6038..836dc06 100644
+--- a/README.md
++++ b/README.md
+@@ -32,14 +32,21 @@ TRIP_AGENT_KEY_FILE=/absolute/path/to/deepseek.key ./01-AI旅行助手/06.源代
+ 
+ ## 数据与服务
+ 
+-- `POST /api/trips/generate`：DeepSeek 生成行程；服务端检查日期、时间冲突与预算估算。
+-- `POST /api/trips/revise`：根据自然语言、受保护日期和费用约束提出修改；用户确认后才在浏览器保存。
++- `POST /api/trips/generate`：DeepSeek 生成行程；服务端检查日期与天数、活动/用餐时间重叠（每餐按 60 分钟预留）、活动不跨午夜、往返交通起终点与所在日期、每日食宿完整性、非零费用估算和全程预算。
++- `POST /api/trips/revise`：根据自然语言、受保护日期和费用约束提出修改；服务端返回实际变化的日期 `changed_days`、字段级 `changes` 和结构化核对结果 `checks.items`。用户确认后才在浏览器保存。
+ - `POST /api/map/day`：估算地点坐标并尝试获取 OSRM 步行参考路线。底图由 OpenStreetMap 提供。
+ - `POST /api/weather/forecast`：通过 Open-Meteo 查询目的地天气；预报最多覆盖未来 16 天，超出日期显示暂无预报。
+ - 行程保存在浏览器 `localStorage`，没有账号或跨设备同步。地点、开放时间、票价与路线均需在出行前核对。
+ 
+ 全程总费用包含全员景点活动、餐饮、住宿、市内及往返交通的规划估算。具体酒店房源、景点票价、车次、航班与售价尚未实时查询；不能据此预订。目前未接入高德地图、景点票务、酒店和铁路价格 API；OSRM 只提供步行道路参考距离与时间，不提供实时导航。
+ 
++## 结构化检查与失败处理
++
++- 生成与修订都会返回 `checks.items`。每项含 `id`、`label`、`status`（`passed` / `unverified`）和 `detail`；前端逐项展示，不再写死“检查通过”。实时票价、房价、库存与开放时间没有数据源，固定标为 `unverified`。
++- 修改预览只列出实际发生变化的字段，并标注 `changed_days`；未点名的受保护日期或“其他天不变”由服务端拒绝改动。受保护日期不因 AI 返回而改变。
++- 模型结构化生成默认关闭思考模式（`thinking: {"type":"disabled"}`），`max_tokens=32000`；JSON 解析失败、响应截断、429/5xx、网络超时等会带总时限重试一次。`MAX_BODY=200000`，足够容纳字段完整的 10 天修订请求；报告 401/402/403 等不可重试错误。
++- 生成、修订、地图、天气分别按浏览器 `X-Trip-Client` 限流（缺省回退到客户端 IP），避免同一隧道下地图/天气调用挤占模型额度。
++
+ ## 首页动画素材
+ 
+ 原参考项目的 `src/assets/ae.gif` 来自 [illumineer-frontend](https://gitee.com/yin-lijian/illumineer-frontend)。由于上游仓库未提供明确的素材授权，本公开仓库**不包含该 GIF**；缺少文件时网页会显示 CSS 动态球体。课程演示服务器可自行放入已获授权的 `web/ae.gif`。
+@@ -52,3 +59,5 @@ Leaflet 1.9.4 的代码与 BSD 2-Clause 许可证保存在 `web/vendor/leaflet/`
+ cd '01-AI旅行助手/06.源代码/trip-agent'
+ python3 -m unittest discover -s tests -v
+ ```
++
++当前 18 个用例覆盖：活动–活动、活动–用餐、用餐–用餐重叠，跨午夜，错误去返程端点与日期，全零费用，结构化检查与未核验项，JSON 解析错误重试、不可重试错误，保护日期/费用约束中文表达，实际变更日期与字段，以及 10 天完整修订请求体不超过上限。真实模型可用率、事实准确性和用户采用率仍需按评测方案实测；仓库内单测不代表这些结果。
+-- 
+2.55.0.windows.5
+

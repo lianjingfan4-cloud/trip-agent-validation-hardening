@@ -1,0 +1,120 @@
+{
+  "initial": {
+    "title": "Trip Agent · 智能旅行规划助手",
+    "nav": "DeepSeek AI 已连接",
+    "form": true
+  },
+  "afterGenerate": {
+    "tripHeading": "成都 · 3 日旅行",
+    "note": "DeepSeek 规划参考：3天城市漫游，预算内安排食宿与交通估算。景点、餐饮、住宿与交通均为 2 人合计估算；具体房源、票价、班次及开放时间尚未实时核验。 数据保存在当前浏览器。",
+    "trustChecks": [
+      {
+        "text": "✓ 天数与每日食宿、往返交通齐全",
+        "cls": "trust-check check-pass",
+        "title": "共 3 天；每日 1–3 餐、每晚住宿（返程日除外）、首尾日去返程齐全"
+      },
+      {
+        "text": "✓ 活动与用餐时间不重叠且不跨午夜",
+        "cls": "trust-check check-pass",
+        "title": "按活动开始时间 + 时长检查；用餐按 60 分钟预留检查"
+      },
+      {
+        "text": "✓ 往返交通方向与日期正确",
+        "cls": "trust-check check-pass",
+        "title": "去程 上海→成都 在第 1 天；返程 成都→上海 在第 3 天"
+      },
+      {
+        "text": "✓ 总费用估算不超过全程预算",
+        "cls": "trust-check check-pass",
+        "title": "估算 ¥930 ≤ 预算 ¥5000"
+      },
+      {
+        "text": "△ 实时票价、房价与开放时间核验",
+        "cls": "trust-check check-warn",
+        "title": "未接入实时票务/酒店/开放时间接口；所有金额和开放信息为规划估算，出行前请自行核对。"
+      }
+    ],
+    "source": "deepseek",
+    "day1": "09:00\n地点1A\n\n上午参观，开放时间待核对 · 地图 ↗ 编辑\n\n¥20\n13:00\n地点1B\n\n下午漫步，费用为规划估算 · 地图 ↗ 编辑\n\n¥0"
+  },
+  "preview": {
+    "heading": "REVIEW AI CHANGES\n先看改动，再决定是否应用\n\n第二天改为 10:30 出发，其余安排与预算保持不变。",
+    "checkBadges": [
+      {
+        "text": "✓ 仅修改允许日期，受保护日期不变",
+        "cls": "trust-check check-pass",
+        "title": "受保护：第 1 天；实际变更：第 2 天"
+      },
+      {
+        "text": "✓ 天数与每日食宿、往返交通齐全",
+        "cls": "trust-check check-pass",
+        "title": "共 3 天；每日 1–3 餐、每晚住宿（返程日除外）、首尾日去返程齐全"
+      },
+      {
+        "text": "✓ 活动与用餐时间不重叠且不跨午夜",
+        "cls": "trust-check check-pass",
+        "title": "按活动开始时间 + 时长检查；用餐按 60 分钟预留检查"
+      },
+      {
+        "text": "✓ 往返交通方向与日期正确",
+        "cls": "trust-check check-pass",
+        "title": "去程 上海→成都 在第 1 天；返程 成都→上海 在第 3 天"
+      },
+      {
+        "text": "✓ 总费用估算不超过全程预算且未增加",
+        "cls": "trust-check check-pass",
+        "title": "估算 ¥930 ≤ 预算 ¥5000；且不高于调整前 ¥930"
+      },
+      {
+        "text": "△ 实时票价、房价与开放时间核验",
+        "cls": "trust-check check-warn",
+        "title": "未接入实时票务/酒店/开放时间接口；所有金额和开放信息为规划估算，出行前请自行核对。"
+      },
+      {
+        "text": "估算费用不变",
+        "cls": "trust-check check-cost",
+        "title": ""
+      }
+    ],
+    "caveat": "△ 未接入实时票务/酒店/开放时间接口；所有金额和开放信息为规划估算，出行前请自行核对。",
+    "dayHeadings": [
+      "第 2 天 · 第2天 晚点出发的轻松城市漫游 2 项变更"
+    ],
+    "fieldLabels": [
+      "每日标题",
+      "景点与活动"
+    ],
+    "diffTexts": [
+      "第2天 城市漫游",
+      "第2天 晚点出发的轻松城市漫游",
+      "09:00 地点2A · ¥20 · 60 分钟\n13:00 地点2B · ¥0 · 90 分钟",
+      "10:30 地点2A · ¥20 · 60 分钟\n13:00 地点2B · ¥0 · 90 分钟"
+    ],
+    "hasHardcodedLegacy": false
+  },
+  "afterApply": {
+    "toast": "已应用第 2 天的修改，可撤销",
+    "trustChecks": [
+      "✓ 仅修改允许日期，受保护日期不变",
+      "✓ 天数与每日食宿、往返交通齐全",
+      "✓ 活动与用餐时间不重叠且不跨午夜",
+      "✓ 往返交通方向与日期正确",
+      "✓ 总费用估算不超过全程预算且未增加",
+      "△ 实时票价、房价与开放时间核验"
+    ],
+    "day2Text": "09:00\n地点1A\n\n上午参观，开放时间待核对 · 地图 ↗ 编辑\n\n¥20\n13:00\n地点1B\n\n下午漫步，费用为规划估算 · 地图 ↗ 编辑\n\n¥0",
+    "storedDays": {
+      "day1First": "09:00",
+      "day2First": "10:30",
+      "previousDays": true,
+      "conversation": 2,
+      "checks": true
+    }
+  },
+  "afterUndo": {
+    "toast": "已撤销上次修改",
+    "storedDay2First": "09:00"
+  },
+  "pageErrors": [],
+  "note": "Mock DeepSeek server used for deterministic browser QA; not a live DeepSeek API test. Screenshot paths and browser diagnostics omitted from this public copy."
+}
