@@ -21,9 +21,9 @@
 
 ![一句话输入页](docs/demo-input.png)
 
-![可视化结果页（无 Key 演示样例模式）](docs/demo-result.png)
+![真实结果页（本地配置 DeepSeek Key 后实测生成）](docs/demo-result.png)
 
-> 截图来自无 Key 的真实本地服务 + 演示样例数据；页面明确标“演示样例 · 未调用大模型”。接真实 Key 后同一界面由 DeepSeek 返回数据。
+> 截图为本地配置真实 DeepSeek Key 后的实测页面：来源徽章“DeepSeek 实时生成”，分项合计 ¥4,380；黄色项“实时票价、房价与开放时间核验”仍明确标未核验。
 
 ## 校验与修订可信度增强（本次核心）
 
@@ -35,7 +35,7 @@
 | 中文约束 | “第一天保持原样/别动/其他天不变/预算不变”等说法解析不到 | 扩展保护日期与费用不增加表达；服务端仍以勾选的 `protected_days` 为硬约束 |
 | 稳定性 | 24 KB 请求体上限卡 10 天修订；JSON 解析失败不重试；默认思考模式可能截断 | `MAX_BODY=200,000` 字节、`max_tokens=32,000`、默认 `thinking=disabled`；单次 45 秒/总 90 秒；JSON 解析失败、空输出、截断、429/5xx、网络超时可重试一次；401/402/403 不重试 |
 | 并发与限流 | 全局 2 个并发槽被天气/地图占用时修订 503；所有 POST 共用 IP 限流 | 模型（2）与辅助请求（4）槽位隔离；按 `X-Trip-Client`（缺省回退 IP）分接口限流；同源检查兼容同主机 HTTPS 反代 |
-| 测试与文档 | 6 个校验函数单测，无端到端验证 | **19 个单测全部通过**；无头 Edge + mock DeepSeek 走通生成→修订预览→应用→撤销，页面脚本错误为 0；无 Key 真实本地服务验证成都/杭州样例与保存到完整工作台；项目内 6 份文档同步更新 |
+| 测试与文档 | 6 个校验函数单测，无端到端验证 | **20 个单测全部通过**；无头 Edge + mock DeepSeek 走通生成→修订预览→应用→撤销；无 Key 真实本地服务验证成都/杭州样例与保存到完整工作台；配置本地真实 Key 后页面生成/修订实测通过 |
 
 ## 展示 PPT
 
@@ -46,12 +46,12 @@
 
 ## 验证结果
 
-- `python -m unittest discover -s tests -v`：**Ran 19 tests in 0.005s — OK**（原 6 个 + 新增 13 个）。
+- `python -m unittest discover -s tests -v`：**Ran 20 tests — OK**（原 6 个 + 新增 14 个）。
 - 补丁在干净基线 `c3c40f4` 上可 `git am` 应用（两个提交）；应用后测试通过。
-- 浏览器端到端（mock DeepSeek）：生成 → 预览 → 应用 → 撤销，`pageErrors=0`；无 Key 真实服务：`/demo.html` 展示成都样例 ¥4,230、杭州本地样例，保存后在 `/index.html#itinerary` 正常显示；390×844 移动端无横向溢出。
-- 真实场景 ¥4,230 为团队在 `992bf10` 上既有真实调用样例（上海→成都、3天、2人、预算 ¥5,000），已保存在团队报告与演示视频中。
+- 浏览器端到端（mock DeepSeek）：生成 → 预览 → 应用 → 撤销，`pageErrors=0`；无 Key 真实服务：`/demo.html` 展示成都样例、杭州本地样例，保存后在 `/index.html#itinerary` 正常显示；390×844 移动端无横向溢出。
+- **真实 DeepSeek API 本地实测**：`/demo.html` 一句话输入 → 真实生成成功（约 30.4s，含一次重试），分项合计 ¥4,380，4 passed + 1 unverified，`pageErrors=0`；完整工作台真实修订约 4.7s，只改第 2 天、受保护第 1 天不变、总费用不增加。详见 [docs/真实API本地实测记录.md](docs/真实API本地实测记录.md)。
 
-**诚实边界**：本机没有可用 DeepSeek Key，未调用真实 DeepSeek API；本次新增 Demo 与校验的端到端验证使用 mock 模型 + 真实本地服务。酒店、票务、铁路、实时 POI 仍未接入，`unverified` 是明确标注而非已完成核验。分享/导入/删除、手动编辑餐/住/交通等原需求缺口不在本次范围。分享链接只编码输入句子，不编码整份行程；要保留精确结果请用 Markdown/JSON 导出。
+**诚实边界**：曾用本地 Key 实测页面生成与修订；Key 仅存本机仓库外，服务只绑定 `127.0.0.1`，从未上传到本仓库。酒店、票务、铁路、实时 POI 仍未接入，`unverified` 是明确标注而非已完成核验。分享/导入/删除、手动编辑餐/住/交通等原需求缺口不在本次范围。分享链接只编码输入句子，不编码整份行程；要保留精确结果请用 Markdown/JSON 导出。
 
 ## 如何应用补丁
 
@@ -66,7 +66,7 @@ python -m unittest discover -s tests -v
 python server.py          # 打开 http://127.0.0.1:8765/demo.html
 ```
 
-- 基线：`c3c40f4`；贡献分支 commits：`a946e1e`（校验增强）+ `6458932`（一句话 Demo），合并为 [02_TripAgent_改进补丁.patch](02_TripAgent_改进补丁.patch)（`git am` 会依次应用 2 个提交）；共 **16 个文件，+1,643 / -74 行**。
+- 基线：`c3c40f4`；补丁包含：校验增强 + 一句话 Demo + 真实 API 说明一致性修复/展示材料/学习笔记（`git am` 会依次应用多个提交）。最新代码与材料已通过 PR 合入团队主仓库：PR #1（已合并）、PR #2（展示材料）。
 - 真实使用 DeepSeek 时按原项目 README 在仓库外保存 Key，并用 `TRIP_AGENT_KEY_FILE=/abs/path/to/deepseek.key` 启动；本仓库不含任何密钥。
 - 可选环境变量：`TRIP_AGENT_MODEL_TIMEOUT`（默认 45）、`TRIP_AGENT_MODEL_BUDGET`（默认 90）、`TRIP_AGENT_THINKING`（默认 `disabled`）。
 
@@ -74,14 +74,16 @@ python server.py          # 打开 http://127.0.0.1:8765/demo.html
 
 | 文件 | 内容 |
 | --- | --- |
-| [02_TripAgent_改进补丁.patch](02_TripAgent_改进补丁.patch) | 完整补丁（2 个提交，可 `git am`） |
+| [02_TripAgent_改进补丁.patch](02_TripAgent_改进补丁.patch) | 完整补丁（3 个提交，可 `git am`） |
+| [docs/真实API本地实测记录.md](docs/真实API本地实测记录.md) | 本地真实 Key 下的生成/修订实测记录（不含密钥） |
+| [docs/从零看懂TripAgent_智能体学习笔记.md](docs/从零看懂TripAgent_智能体学习笔记.md) / [PDF](docs/从零看懂TripAgent_智能体学习笔记.pdf) | 从数据模型、prompt、校验、修订到测试的完整学习笔记 |
 | [docs/TripAgent_一句话旅行_展示.pptx](docs/TripAgent_一句话旅行_展示.pptx) | 11 页展示 PPT（含备注） |
 | [docs/TripAgent_一句话旅行_展示.pdf](docs/TripAgent_一句话旅行_展示.pdf) | 展示 PPT 的 PDF 备份 |
-| [docs/10_一句话Demo与展示PPT使用说明.md](docs/10_一句话Demo与展示PPT使用说明.md) | Demo 启动、现场演示步骤、PPT 使用方式 |
+| [docs/10_一句话Demo与展示PPT使用说明.md](docs/10_一句话Demo与展示PPT使用说明.md) | Demo 启动、现场演示步骤、PPT 使用方式（已配本地 Key 版） |
 | [docs/01_TripAgent_补充贡献说明.pdf](docs/01_TripAgent_补充贡献说明.pdf) | 校验阶段贡献说明（当时 18 个测试；历史版本） |
 | [docs/04_TripAgent_验证报告.md](docs/04_TripAgent_验证报告.md) | 修改前后反例对比、单测清单、浏览器验证方法与局限 |
 | [docs/05_TripAgent_调研勘误与口径统一建议.md](docs/05_TripAgent_调研勘误与口径统一建议.md) | 54.2% / 62.5% 调研表述误读、人群/市场口径建议 |
-| `docs/demo-input.png` / `docs/demo-result.png` | 一句话输入页、可视化结果页实拍 |
+| `docs/demo-input.png` / `docs/demo-result.png` / `docs/demo-revise.png` | 真实 Key 下的一句话输入页、结果页、真实修订预览截图 |
 | [docs/08_unittest原始输出.txt](docs/08_unittest原始输出.txt) | 18 个测试阶段原始输出（历史） |
 | [docs/09_浏览器端到端验证记录.json](docs/09_浏览器端到端验证记录.json) | 浏览器 QA 记录（mock 模型，已去除本地路径） |
 

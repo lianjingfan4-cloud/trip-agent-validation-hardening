@@ -37,9 +37,9 @@ fork 分支（可直接查看完整整合后代码）：<a href="https://github.
 <li><strong>能继续改</strong>：点击“进入完整工作台 · 继续修改 →”把行程存入 <code>localStorage</code> 并跳到原工作台，可继续使用 Copilot 局部修订、字段级预览、应用与撤销。</li>
 </ul>
 <p><img alt="一句话输入页" src="demo-input.png" /></p>
-<p><img alt="可视化结果页（无 Key 演示样例模式）" src="demo-result.png" /></p>
+<p><img alt="真实结果页（本地配置 DeepSeek Key 后实测生成）" src="demo-result.png" /></p>
 <blockquote>
-<p>截图来自无 Key 的真实本地服务 + 演示样例数据；页面明确标“演示样例 · 未调用大模型”。接真实 Key 后同一界面由 DeepSeek 返回数据。</p>
+<p>截图为本地配置真实 DeepSeek Key 后的实测页面：来源徽章“DeepSeek 实时生成”，分项合计 ¥4,380；黄色项“实时票价、房价与开放时间核验”仍明确标未核验。</p>
 </blockquote>
 <h2>校验与修订可信度增强（本次核心）</h2>
 <table>
@@ -84,7 +84,7 @@ fork 分支（可直接查看完整整合后代码）：<a href="https://github.
 <tr>
 <td>测试与文档</td>
 <td>6 个校验函数单测，无端到端验证</td>
-<td><strong>19 个单测全部通过</strong>；无头 Edge + mock DeepSeek 走通生成→修订预览→应用→撤销，页面脚本错误为 0；无 Key 真实本地服务验证成都/杭州样例与保存到完整工作台；项目内 6 份文档同步更新</td>
+<td><strong>20 个单测全部通过</strong>；无头 Edge + mock DeepSeek 走通生成→修订预览→应用→撤销；无 Key 真实本地服务验证成都/杭州样例与保存到完整工作台；配置本地真实 Key 后页面生成/修订实测通过</td>
 </tr>
 </tbody>
 </table>
@@ -97,12 +97,12 @@ fork 分支（可直接查看完整整合后代码）：<a href="https://github.
 </ul>
 <h2>验证结果</h2>
 <ul>
-<li><code>python -m unittest discover -s tests -v</code>：<strong>Ran 19 tests in 0.005s — OK</strong>（原 6 个 + 新增 13 个）。</li>
+<li><code>python -m unittest discover -s tests -v</code>：<strong>Ran 20 tests — OK</strong>（原 6 个 + 新增 14 个）。</li>
 <li>补丁在干净基线 <code>c3c40f4</code> 上可 <code>git am</code> 应用（两个提交）；应用后测试通过。</li>
-<li>浏览器端到端（mock DeepSeek）：生成 → 预览 → 应用 → 撤销，<code>pageErrors=0</code>；无 Key 真实服务：<code>/demo.html</code> 展示成都样例 ¥4,230、杭州本地样例，保存后在 <code>/index.html#itinerary</code> 正常显示；390×844 移动端无横向溢出。</li>
-<li>真实场景 ¥4,230 为团队在 <code>992bf10</code> 上既有真实调用样例（上海→成都、3天、2人、预算 ¥5,000），已保存在团队报告与演示视频中。</li>
+<li>浏览器端到端（mock DeepSeek）：生成 → 预览 → 应用 → 撤销，<code>pageErrors=0</code>；无 Key 真实服务：<code>/demo.html</code> 展示成都样例、杭州本地样例，保存后在 <code>/index.html#itinerary</code> 正常显示；390×844 移动端无横向溢出。</li>
+<li><strong>真实 DeepSeek API 本地实测</strong>：<code>/demo.html</code> 一句话输入 → 真实生成成功（约 30.4s，含一次重试），分项合计 ¥4,380，4 passed + 1 unverified，<code>pageErrors=0</code>；完整工作台真实修订约 4.7s，只改第 2 天、受保护第 1 天不变、总费用不增加。详见 <a href="real-api-log.html">docs/真实API本地实测记录.md</a>。</li>
 </ul>
-<p><strong>诚实边界</strong>：本机没有可用 DeepSeek Key，未调用真实 DeepSeek API；本次新增 Demo 与校验的端到端验证使用 mock 模型 + 真实本地服务。酒店、票务、铁路、实时 POI 仍未接入，<code>unverified</code> 是明确标注而非已完成核验。分享/导入/删除、手动编辑餐/住/交通等原需求缺口不在本次范围。分享链接只编码输入句子，不编码整份行程；要保留精确结果请用 Markdown/JSON 导出。</p>
+<p><strong>诚实边界</strong>：曾用本地 Key 实测页面生成与修订；Key 仅存本机仓库外，服务只绑定 <code>127.0.0.1</code>，从未上传到本仓库。酒店、票务、铁路、实时 POI 仍未接入，<code>unverified</code> 是明确标注而非已完成核验。分享/导入/删除、手动编辑餐/住/交通等原需求缺口不在本次范围。分享链接只编码输入句子，不编码整份行程；要保留精确结果请用 Markdown/JSON 导出。</p>
 <h2>如何应用补丁</h2>
 <pre><code class="language-bash">git clone https://github.com/Jolyndra/trip-agent.git
 cd trip-agent
@@ -114,7 +114,7 @@ python -m unittest discover -s tests -v
 python server.py          # 打开 http://127.0.0.1:8765/demo.html
 </code></pre>
 <ul>
-<li>基线：<code>c3c40f4</code>；贡献分支 commits：<code>a946e1e</code>（校验增强）+ <code>6458932</code>（一句话 Demo），合并为 <a href="https://github.com/lianjingfan4-cloud/trip-agent-validation-hardening/blob/main/02_TripAgent_改进补丁.patch">02_TripAgent_改进补丁.patch</a>（<code>git am</code> 会依次应用 2 个提交）；共 <strong>16 个文件，+1,643 / -74 行</strong>。</li>
+<li>基线：<code>c3c40f4</code>；补丁包含：校验增强 + 一句话 Demo + 真实 API 说明一致性修复/展示材料/学习笔记（<code>git am</code> 会依次应用多个提交）。最新代码与材料已通过 PR 合入团队主仓库：PR #1（已合并）、PR #2（展示材料）。</li>
 <li>真实使用 DeepSeek 时按原项目 README 在仓库外保存 Key，并用 <code>TRIP_AGENT_KEY_FILE=/abs/path/to/deepseek.key</code> 启动；本仓库不含任何密钥。</li>
 <li>可选环境变量：<code>TRIP_AGENT_MODEL_TIMEOUT</code>（默认 45）、<code>TRIP_AGENT_MODEL_BUDGET</code>（默认 90）、<code>TRIP_AGENT_THINKING</code>（默认 <code>disabled</code>）。</li>
 </ul>
@@ -129,7 +129,15 @@ python server.py          # 打开 http://127.0.0.1:8765/demo.html
 <tbody>
 <tr>
 <td><a href="https://github.com/lianjingfan4-cloud/trip-agent-validation-hardening/blob/main/02_TripAgent_改进补丁.patch">02_TripAgent_改进补丁.patch</a></td>
-<td>完整补丁（2 个提交，可 <code>git am</code>）</td>
+<td>完整补丁（3 个提交，可 <code>git am</code>）</td>
+</tr>
+<tr>
+<td><a href="real-api-log.html">docs/真实API本地实测记录.md</a></td>
+<td>本地真实 Key 下的生成/修订实测记录（不含密钥）</td>
+</tr>
+<tr>
+<td><a href="learning-notes.html">docs/从零看懂TripAgent_智能体学习笔记.md</a> / <a href="从零看懂TripAgent_智能体学习笔记.pdf">PDF</a></td>
+<td>从数据模型、prompt、校验、修订到测试的完整学习笔记</td>
 </tr>
 <tr>
 <td><a href="TripAgent_一句话旅行_展示.pptx">docs/TripAgent_一句话旅行_展示.pptx</a></td>
@@ -141,7 +149,7 @@ python server.py          # 打开 http://127.0.0.1:8765/demo.html
 </tr>
 <tr>
 <td><a href="demo-guide.html">docs/10_一句话Demo与展示PPT使用说明.md</a></td>
-<td>Demo 启动、现场演示步骤、PPT 使用方式</td>
+<td>Demo 启动、现场演示步骤、PPT 使用方式（已配本地 Key 版）</td>
 </tr>
 <tr>
 <td><a href="01_TripAgent_补充贡献说明.pdf">docs/01_TripAgent_补充贡献说明.pdf</a></td>
@@ -156,8 +164,8 @@ python server.py          # 打开 http://127.0.0.1:8765/demo.html
 <td>54.2% / 62.5% 调研表述误读、人群/市场口径建议</td>
 </tr>
 <tr>
-<td><code>docs/demo-input.png</code> / <code>docs/demo-result.png</code></td>
-<td>一句话输入页、可视化结果页实拍</td>
+<td><code>docs/demo-input.png</code> / <code>docs/demo-result.png</code> / <code>docs/demo-revise.png</code></td>
+<td>真实 Key 下的一句话输入页、结果页、真实修订预览截图</td>
 </tr>
 <tr>
 <td><a href="08_unittest原始输出.txt">docs/08_unittest原始输出.txt</a></td>
